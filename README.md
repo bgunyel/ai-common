@@ -123,7 +123,7 @@ while any statement mentioning `get_llm` loads the provider SDKs.
 
 ## LLM Configuration
 
-`get_llm()` has a single, uniform signature across all providers:
+`get_llm()` has one signature for every provider:
 
 ```python
 def get_llm(
@@ -131,6 +131,8 @@ def get_llm(
     model_provider: LlmServers,
     api_key: SecretStr,
     model_args: dict[str, Any],
+    app_url: str | None = None,
+    app_title: str | None = None,
 ) -> BaseChatModel
 ```
 
@@ -140,6 +142,12 @@ def get_llm(
 - `model_args` — provider-specific keyword arguments (temperature, top_p,
   reasoning effort, …). The function normalizes common keys per provider (see
   notes below).
+- `app_url`, `app_title` — OpenRouter app attribution (see
+  [OpenRouter](#openrouter)). Every other provider ignores them, so a caller
+  can pass the same values whatever the provider. They are parameters, not
+  `model_args` keys, because every other provider forwards `model_args` into
+  its constructor, and `ChatAnthropic` and `ChatGroq` put an unknown keyword
+  in the request body.
 
 Supported `LlmServers`: `ANTHROPIC`, `GOOGLE`, `GROQ`, `OLLAMA`, `OPENAI`,
 `OPENROUTER`. `VLLM` is reserved but currently raises `NotImplementedError`.
@@ -224,12 +232,21 @@ llm = get_llm(
     model_provider=LlmServers.OPENROUTER,
     api_key=SecretStr("your-openrouter-api-key"),
     model_args={"temperature": 0, "top_p": 0.95, "reasoning_effort": "high"},
+    app_url="https://github.com/you/your-app",
+    app_title="your-app",
 )
 ```
 
 `temperature` (default `0`), `top_p` (default `0.95`), and `reasoning_effort`
 are pulled out explicitly; any remaining `model_args` are passed via
-`model_kwargs`.
+`model_kwargs`, which langchain merges into the request body.
+
+`app_url` / `app_title` go to `ChatOpenRouter`, which sends them as the
+`HTTP-Referer` / `X-Title` headers that OpenRouter's dashboard attributes the
+spend to. Leave them out and `ChatOpenRouter` keeps its own defaults:
+`OPENROUTER_APP_URL` / `OPENROUTER_APP_TITLE` if set, otherwise
+`https://docs.langchain.com` and `LangChain`. A value passed here overrides
+those variables, and an empty string sends no header at all.
 
 ### Model-name aliasing
 

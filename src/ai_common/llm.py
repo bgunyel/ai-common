@@ -111,7 +111,22 @@ def get_model_name_alias(model_name: ModelNames, model_provider: LlmServers) -> 
 def get_llm(model_name: ModelNames,
             model_provider: LlmServers,
             api_key: SecretStr,
-            model_args: dict[str, Any]) -> BaseChatModel:
+            model_args: dict[str, Any],
+            app_url: str | None = None,
+            app_title: str | None = None) -> BaseChatModel:
+    """Build a chat model for `model_name` on `model_provider`.
+
+    `app_url` / `app_title` are OpenRouter app attribution, read only by the
+    OpenRouter branch (which says why); every other provider ignores them, so
+    a caller can pass one definition of them without knowing the provider.
+
+    They are parameters rather than `model_args` keys, although the OpenRouter
+    branch could pop them the way it pops `temperature`. Every other branch
+    forwards `model_args` whole into its constructor, so a provider-agnostic
+    caller that put them there would hand them to that provider instead:
+    `ChatAnthropic` and `ChatGroq` move an unknown constructor keyword into
+    `model_kwargs`, the request body (measured against this lock).
+    """
 
     # model_name_str = MODEL_NAME_ALIAS_DICT[model_name.value][model_provider.value] if model_name.value in MODEL_NAME_ALIAS_DICT.keys() else model_name.value
     model_name_str = get_model_name_alias(model_name=model_name, model_provider=model_provider)
@@ -196,6 +211,20 @@ def get_llm(model_name: ModelNames,
                 'effort': model_args.pop('reasoning_effort', None),
                 'summary': 'auto',
             }
+            # ChatOpenRouter sends `app_url` / `app_title` as the `HTTP-Referer`
+            # / `X-Title` headers, which OpenRouter's dashboard attributes the
+            # spend to. Left unset they come from `OPENROUTER_APP_URL` /
+            # `OPENROUTER_APP_TITLE`, else `https://docs.langchain.com` and
+            # `LangChain` (langchain-openrouter 0.2.7, chat_models.py). A value
+            # passed here overrides those variables. `None` is not forwarded:
+            # ChatOpenRouter adds a header only when the field is truthy, so an
+            # explicit `None` sends none instead of the default. An empty string
+            # is forwarded and suppresses the header the same way.
+            attribution = {}
+            if app_url is not None:
+                attribution['app_url'] = app_url
+            if app_title is not None:
+                attribution['app_title'] = app_title
             llm = ChatOpenRouter(
                 model = model_name_str,
                 api_key=api_key,
@@ -203,6 +232,7 @@ def get_llm(model_name: ModelNames,
                 top_p=top_p,
                 reasoning=reasoning,
                 model_kwargs=model_args,
+                **attribution,
             )
 
         case LlmServers.VLLM:

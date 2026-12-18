@@ -7,7 +7,8 @@ __pycache__/
 .venv/
 
 # Coding Assistants Related
-.claude/
+.claude/settings.local.json
+.claude/worktrees/
 
 # Input/Output folders
 input/
@@ -17,8 +18,3 @@ tmp/
 
 # Environment Variables
 .env
-
-# Security tooling caches
-.guarddog-cache.json
-
-

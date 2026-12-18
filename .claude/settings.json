@@ -1,0 +1,23 @@
+{
+  "worktree": {
+    "baseRef": "fresh"
+  },
+  "enabledPlugins": {
+    "agent-guards@agent-guards": true,
+    "supply-chain-guards@supply-chain-guards": true
+  },
+  "extraKnownMarketplaces": {
+    "agent-guards": {
+      "source": {
+        "source": "github",
+        "repo": "bgunyel/agent-guards"
+      }
+    },
+    "supply-chain-guards": {
+      "source": {
+        "source": "github",
+        "repo": "bgunyel/supply-chain-guards"
+      }
+    }
+  }
+}

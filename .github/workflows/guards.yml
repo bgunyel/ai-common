@@ -1,0 +1,30 @@
+# The guards' check, from agent-guards (written by its opt-in.sh, agent-guards--v0.2.2).
+#
+# config-check: .claude/settings.json enables the plugin, and under
+# .claude/agent-guards.json the guards fire: a commit on main is refused, an
+# existing entry in each protected folder cannot be edited or removed, and
+# pytest and alembic run only through their uv groups. On every pull request
+# and every push to a dev-NN branch, since a pull request can change either
+# file. It runs the hooks of the release pinned below; moving the pin moves
+# them.
+#
+# The check is named `agent-guards / config-check`; require it on main by
+# that name.
+name: guards
+
+on:
+  pull_request:
+    branches: ['dev-*', main]
+  push:
+    branches: ['dev-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guards-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  agent-guards:
+    uses: bgunyel/agent-guards/.github/workflows/config-check.yml@agent-guards--v0.2.2

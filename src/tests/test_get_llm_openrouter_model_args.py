@@ -125,8 +125,6 @@ def test_model_kwargs_of_none_is_the_same_as_none_given():
          'openrouter_provider', 'provider'),
         ({'openrouter_provider': {'order': ['x']}, 'model_kwargs': {'provider': {'data_collection': 'deny'}}},
          'openrouter_provider', 'provider'),
-        ({'streaming': True, 'stream': False}, 'streaming', 'stream'),
-        ({'streaming': True, 'model_kwargs': {'stream': False}}, 'streaming', 'stream'),
         # A field's name and its alias.
         ({'stop': ['a'], 'stop_sequences': ['b']}, 'stop', 'stop_sequences'),
         ({'timeout': 1, 'request_timeout': 2}, 'timeout', 'request_timeout'),
@@ -135,6 +133,15 @@ def test_model_kwargs_of_none_is_the_same_as_none_given():
 )
 def test_one_setting_given_twice_is_refused(model_args, first, second):
     with pytest.raises(ValueError, match=f"twice, with '{first}' and with '{second}'"):
+        _build(model_args)
+
+
+@pytest.mark.parametrize(
+    'model_args',
+    [{'streaming': True, 'stream': False}, {'streaming': True, 'model_kwargs': {'stream': False}}],
+)
+def test_streaming_with_stream_is_refused(model_args):
+    with pytest.raises(ValueError, match="'stream'.*'streaming'"):
         _build(model_args)
 
 

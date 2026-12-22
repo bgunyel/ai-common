@@ -153,6 +153,10 @@ def get_llm(
 Supported `LlmServers`: `ANTHROPIC`, `GOOGLE`, `GROQ`, `OLLAMA`, `OPENAI`,
 `OPENROUTER`. `VLLM` is reserved but currently raises `NotImplementedError`.
 
+On `ANTHROPIC`, `GROQ`, `OPENAI` and `OPENROUTER`, `stream` in `model_args`,
+directly or in `model_kwargs`, raises a `ValueError` whatever its value. Pass
+`streaming` instead. `.stream()` and `.astream()` stream without either key.
+
 ### OpenAI
 
 ```python
@@ -254,7 +258,7 @@ that directly in `model_args`.
 Setting one thing twice raises a `ValueError` too: the same key directly and in
 `model_kwargs`, a field's name and its alias (`stop` and `stop_sequences`), or
 two keys for one field (`reasoning_effort` and `reasoning`, `provider` and
-`openrouter_provider`, `stream` and `streaming`).
+`openrouter_provider`).
 
 A `max_retries` of 0 or below means no retries. A positive value is not a count
 of retries: each unit allows about 150 seconds of retrying. A `client` of your

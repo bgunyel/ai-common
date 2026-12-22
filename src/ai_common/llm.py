@@ -155,6 +155,9 @@ def get_llm(model_name: ModelNames,
     twice: the same key directly and in a nested `model_kwargs`, a field's name
     and its alias, or two keys for one field, such as `reasoning_effort` and
     `reasoning`, or `provider` and `openrouter_provider`.
+    Groq takes `top_p` only in `model_kwargs`, so a `top_p` given directly is
+    added to a nested `model_kwargs`, whose other keys are kept. `top_p` given
+    in both places raises `ValueError`, even with equal values.
     """
     # The branches below take keys out of `model_args`, and the constructors
     # write unknown keys into the `model_kwargs` they are given.
@@ -194,9 +197,12 @@ def get_llm(model_name: ModelNames,
             )
         case LlmServers.GROQ:
             if 'top_p' in model_args.keys():
-                model_args['model_kwargs'] = {
-                    'top_p': model_args.pop('top_p')
-                }
+                # ChatGroq has no `top_p` field. It would move the key into
+                # `model_kwargs` itself, but with a warning.
+                model_kwargs = model_args.get('model_kwargs') or {}
+                if 'top_p' in model_kwargs:
+                    raise ValueError("model_args sets one thing twice, with 'top_p' and with 'top_p' in its 'model_kwargs': pass only one of them.")
+                model_args['model_kwargs'] = model_kwargs | {'top_p': model_args.pop('top_p')}
             if ('reasoning' in model_args.keys()) and ('reasoning_effort' not in model_args.keys()):
                 model_args['reasoning_effort'] = model_args.pop('reasoning')
 

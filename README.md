@@ -208,8 +208,10 @@ llm = get_llm(
 )
 ```
 
-Runs with `service_tier="auto"`. `top_p` is moved into `model_kwargs`;
-`reasoning` is mapped to `reasoning_effort`.
+Runs with `service_tier="auto"`. `top_p` is moved into `model_kwargs`, and
+merged with a `model_kwargs` of your own; `top_p` both directly and in
+`model_kwargs` raises a `ValueError`, even with equal values. `reasoning` is
+mapped to `reasoning_effort`.
 
 ### Ollama (Cloud)
 

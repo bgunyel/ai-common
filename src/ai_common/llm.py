@@ -155,6 +155,8 @@ def get_llm(model_name: ModelNames,
     twice: the same key directly and in a nested `model_kwargs`, a field's name
     and its alias, or two keys for one field, such as `reasoning_effort` and
     `reasoning`, or `provider` and `openrouter_provider`.
+    On OpenRouter a `max_retries` of 0 or below turns retries off, unless
+    `model_args` holds a `client`, whose own retry settings are kept.
     Groq takes `top_p` only in `model_kwargs`, so a `top_p` given directly is
     added to a nested `model_kwargs`, whose other keys are kept. `top_p` given
     in both places raises `ValueError`, even with equal values.
@@ -312,6 +314,14 @@ def get_llm(model_name: ModelNames,
                 **attribution,
                 **fields,
             )
+            # Workaround for https://github.com/langchain-ai/langchain/issues/42286:
+            # ChatOpenRouter documents a `max_retries` of 0 as no retries, but
+            # then gives its client no retry config, and the OpenRouter SDK's
+            # default retries for up to an hour. `None` turns retries off. A
+            # client the caller passed keeps its own settings. Remove this once
+            # ChatOpenRouter handles 0 itself.
+            if llm.max_retries <= 0 and llm.client is not fields.get('client'):
+                llm.client.sdk_configuration.retry_config = None
 
         case LlmServers.VLLM:
             # client = OpenAI(base_url=f'{llm_base_url}/v1', api_key=model_params['vllm_api_key'])

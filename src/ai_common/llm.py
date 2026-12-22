@@ -142,8 +142,8 @@ def get_llm(model_name: ModelNames,
     They are parameters rather than `model_args` keys, and the OpenRouter
     branch refuses them there. Every other branch forwards `model_args` whole
     into its constructor, so a provider-agnostic caller that put them there
-    would hand them to that provider instead: `ChatAnthropic` and `ChatGroq`
-    move an unknown constructor keyword into `model_kwargs`, the request body
+    would hand them to that provider instead, and on Anthropic, Groq and OpenAI
+    every call to the model would raise a `TypeError` before a request is sent
     (measured against this lock).
 
     `model_args` is never changed, so one dictionary can build many models.
@@ -153,7 +153,9 @@ def get_llm(model_name: ModelNames,
     is not a replacement for `stream: False`: it makes `.stream()` and
     `.astream()` send one ordinary request.
     OpenRouter takes every `ChatOpenRouter` field in it, by name or alias, as a
-    constructor argument and sends the rest in `model_kwargs`. It raises
+    constructor argument and puts the rest in `model_kwargs`, which go to the
+    SDK call: `provider` is sent in the request body, and a key the SDK does not
+    know makes the call raise a `TypeError`. It raises
     `ValueError` for a key that one of the parameters above already sets, for
     `reasoning_effort` in a nested `model_kwargs`, and for one setting given
     twice: the same key directly and in a nested `model_kwargs`, a field's name

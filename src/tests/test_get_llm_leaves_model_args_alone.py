@@ -25,6 +25,8 @@ _NESTED_AND_UNKNOWN = {'model_kwargs': {'nested_key': 1}, 'unknown_key': 2}
         # GPT_5_1 has no alias entry: it falls through to its own value.
         (ModelNames.GPT_5_1, LlmServers.ANTHROPIC, {'temperature': 0.5}),
         (ModelNames.GPT_5_1, LlmServers.ANTHROPIC, _NESTED_AND_UNKNOWN),
+        # An empty nested dictionary is still the caller's.
+        (ModelNames.GPT_5_1, LlmServers.ANTHROPIC, {'model_kwargs': {}, 'unknown_key': 2}),
         (ModelNames.GEMINI_3_1_FLASH_LITE, LlmServers.GOOGLE, _SAMPLING),
         (ModelNames.GEMINI_3_1_FLASH_LITE, LlmServers.GOOGLE, {'reasoning': 'high'}),
         (ModelNames.GEMINI_3_1_FLASH_LITE, LlmServers.GOOGLE, _NESTED_AND_UNKNOWN),

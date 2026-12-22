@@ -240,14 +240,19 @@ llm = get_llm(
 
 `temperature` defaults to `0` and `top_p` to `0.95`. `reasoning_effort` is
 mapped to a `reasoning={"effort": ..., "summary": "auto"}` block; pass
-`reasoning` instead to set the whole block yourself. Passing both raises a
-`ValueError`.
+`reasoning` instead to set the whole block yourself.
 
 Every other key in `model_args` that `ChatOpenRouter` has as a field, by name or
 alias (`max_tokens`, `seed`, `max_retries`, `timeout`, …), is set on the model.
 A key that is not a field, such as `provider`, is passed via `model_kwargs`,
 which langchain merges into the request body. A `model_kwargs` of your own is
-merged with those keys; the same key in both raises a `ValueError`.
+merged with those keys, but `reasoning_effort` in it raises a `ValueError`: pass
+that directly in `model_args`.
+
+Setting one thing twice raises a `ValueError` too: the same key directly and in
+`model_kwargs`, a field's name and its alias (`stop` and `stop_sequences`), or
+two keys for one field (`reasoning_effort` and `reasoning`, `provider` and
+`openrouter_provider`, `stream` and `streaming`).
 
 The model name, the API key, `app_url` and `app_title` have their own `get_llm`
 parameters, and raise a `ValueError` in `model_args`.

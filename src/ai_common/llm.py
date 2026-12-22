@@ -1,6 +1,5 @@
 from typing import Any
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.utils import get_pydantic_field_names
 from langchain_anthropic import ChatAnthropic
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
@@ -109,6 +108,15 @@ _OPENROUTER_KEYS_WITH_A_PARAMETER = {
     'app_title': 'app_title',
 }
 
+# Keys that set the same thing as a `ChatOpenRouter` field without being a name
+# or an alias of it: `reasoning_effort` is `get_llm`'s own, and the other two
+# are what ChatOpenRouter calls those fields in the request body.
+_OPENROUTER_FIELD_BY_OTHER_KEY = {
+    'reasoning_effort': 'reasoning',
+    'provider': 'openrouter_provider',
+    'stream': 'streaming',
+}
+
 
 def load_ollama_model(model_name: str, ollama_url: str) -> None:
     _check_and_pull_ollama_model(model_name=model_name, ollama_url=ollama_url)
@@ -143,8 +151,10 @@ def get_llm(model_name: ModelNames,
     OpenRouter takes every `ChatOpenRouter` field in it, by name or alias, as a
     constructor argument and sends the rest in `model_kwargs`. It raises
     `ValueError` for a key that one of the parameters above already sets, for
-    `reasoning` together with `reasoning_effort`, and for a key given both
-    directly and in a nested `model_kwargs`.
+    `reasoning_effort` in a nested `model_kwargs`, and for one setting given
+    twice: the same key directly and in a nested `model_kwargs`, a field's name
+    and its alias, or two keys for one field, such as `reasoning_effort` and
+    `reasoning`, or `provider` and `openrouter_provider`.
     """
     # The branches below take keys out of `model_args`, and the constructors
     # write unknown keys into the `model_kwargs` they are given.
@@ -232,11 +242,32 @@ def get_llm(model_name: ModelNames,
             for key, parameter in _OPENROUTER_KEYS_WITH_A_PARAMETER.items():
                 if key in model_args:
                     raise ValueError(f"model_args holds '{key}': use get_llm's `{parameter}` parameter instead.")
+            # Read from the class, because the fields may change between
+            # langchain-openrouter versions.
+            field_by_key = {}
+            for name, field in ChatOpenRouter.model_fields.items():
+                field_by_key[name] = name
+                if field.alias:
+                    field_by_key[field.alias] = name
+            model_kwargs = model_args.pop('model_kwargs', None) or {}
+            # Most settings given twice would reach ChatOpenRouter without an
+            # error, and it would keep one value or send both.
+            setting_by_key = field_by_key | _OPENROUTER_FIELD_BY_OTHER_KEY
+            given = {}
+            for key, label in [
+                *((key, f"'{key}'") for key in model_args),
+                *((key, f"'{key}' in its 'model_kwargs'") for key in model_kwargs),
+            ]:
+                setting = setting_by_key.get(key, key)
+                if setting in given:
+                    raise ValueError(f"model_args sets one thing twice, with {given[setting]} and with {label}: pass only one of them.")
+                given[setting] = label
+            if 'reasoning_effort' in model_kwargs:
+                # It would be sent beside the reasoning block set below.
+                raise ValueError("model_args holds 'reasoning_effort' in its 'model_kwargs': pass it directly in model_args instead.")
             temperature = model_args.pop('temperature', 0)
             top_p = model_args.pop('top_p', 0.95)
             if 'reasoning' in model_args:
-                if 'reasoning_effort' in model_args:
-                    raise ValueError("model_args holds both 'reasoning' and 'reasoning_effort': pass only one of them.")
                 reasoning = model_args.pop('reasoning')
             else:
                 reasoning = {
@@ -257,18 +288,12 @@ def get_llm(model_name: ModelNames,
                 attribution['app_url'] = app_url
             if app_title is not None:
                 attribution['app_title'] = app_title
-            # ChatOpenRouter refuses its own fields inside `model_kwargs`. The
-            # names, aliases included, are read from the class because they may
-            # change between langchain-openrouter versions. It would move the
-            # other keys to `model_kwargs` itself, but with a warning for each.
-            field_names = get_pydantic_field_names(ChatOpenRouter)
-            model_kwargs = model_args.pop('model_kwargs', None) or {}
+            # ChatOpenRouter refuses its own fields inside `model_kwargs`. It
+            # would move the other keys there itself, but with a warning for each.
             fields = {}
             for key, value in model_args.items():
-                if key in field_names:
+                if key in field_by_key:
                     fields[key] = value
-                elif key in model_kwargs:
-                    raise ValueError(f"model_args holds '{key}' both directly and in its 'model_kwargs'.")
                 else:
                     model_kwargs[key] = value
             llm = ChatOpenRouter(

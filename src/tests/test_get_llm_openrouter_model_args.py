@@ -34,6 +34,8 @@ def test_a_setting_chatopenrouter_has_as_a_field_is_set_on_the_model(field, valu
     assert llm.model_kwargs == {}
 
 
+# ChatOpenRouter would move the key itself, with a warning.
+@pytest.mark.filterwarnings('error')
 def test_a_key_that_is_not_a_field_goes_into_model_kwargs():
     llm = _build({'provider': {'order': ['x']}})
 
@@ -93,20 +95,50 @@ def test_reasoning_is_used_as_is():
     assert llm.reasoning == {'max_tokens': 2000}
 
 
-def test_reasoning_with_reasoning_effort_is_refused():
-    with pytest.raises(ValueError, match=r"'reasoning'.*'reasoning_effort'"):
-        _build({'reasoning': {'effort': 'low'}, 'reasoning_effort': 'high'})
-
-
 def test_the_callers_model_kwargs_are_merged_with_the_other_keys():
     llm = _build({'model_kwargs': {'top_k': 5}, 'provider': {'order': ['x']}})
 
     assert llm.model_kwargs == {'top_k': 5, 'provider': {'order': ['x']}}
 
 
-def test_a_key_in_model_kwargs_and_beside_it_is_refused():
-    with pytest.raises(ValueError, match="'top_k'"):
-        _build({'model_kwargs': {'top_k': 5}, 'top_k': 6})
+def test_model_kwargs_of_none_is_the_same_as_none_given():
+    llm = _build({'model_kwargs': None, 'provider': {'order': ['x']}})
+
+    assert llm.model_kwargs == {'provider': {'order': ['x']}}
+
+
+@pytest.mark.parametrize(
+    'model_args, first, second',
+    [
+        # The same key, directly and in `model_kwargs`.
+        ({'top_k': 6, 'model_kwargs': {'top_k': 5}}, 'top_k', 'top_k'),
+        ({'reasoning_effort': 'low', 'model_kwargs': {'reasoning_effort': 'high'}},
+         'reasoning_effort', 'reasoning_effort'),
+        # Two keys for one field.
+        ({'reasoning': {'effort': 'low'}, 'reasoning_effort': 'high'}, 'reasoning', 'reasoning_effort'),
+        ({'reasoning': {'effort': 'low'}, 'model_kwargs': {'reasoning_effort': 'high'}},
+         'reasoning', 'reasoning_effort'),
+        ({'openrouter_provider': {'order': ['x']}, 'provider': {'data_collection': 'deny'}},
+         'openrouter_provider', 'provider'),
+        ({'openrouter_provider': {'order': ['x']}, 'model_kwargs': {'provider': {'data_collection': 'deny'}}},
+         'openrouter_provider', 'provider'),
+        ({'streaming': True, 'stream': False}, 'streaming', 'stream'),
+        ({'streaming': True, 'model_kwargs': {'stream': False}}, 'streaming', 'stream'),
+        # A field's name and its alias.
+        ({'stop': ['a'], 'stop_sequences': ['b']}, 'stop', 'stop_sequences'),
+        ({'timeout': 1, 'request_timeout': 2}, 'timeout', 'request_timeout'),
+        ({'base_url': 'https://a', 'openrouter_api_base': 'https://b'}, 'base_url', 'openrouter_api_base'),
+    ],
+)
+def test_one_setting_given_twice_is_refused(model_args, first, second):
+    with pytest.raises(ValueError, match=f"twice, with '{first}' and with '{second}'"):
+        _build(model_args)
+
+
+def test_reasoning_effort_in_model_kwargs_is_refused():
+    # It would be sent beside the default reasoning block.
+    with pytest.raises(ValueError, match="'reasoning_effort' in its 'model_kwargs': pass it directly"):
+        _build({'model_kwargs': {'reasoning_effort': 'high'}})
 
 
 def test_a_field_inside_the_callers_model_kwargs_is_refused_by_chatopenrouter():
@@ -125,9 +157,10 @@ def test_a_field_inside_the_callers_model_kwargs_is_refused_by_chatopenrouter():
         ('app_title', 'app_title'),
     ],
 )
-def test_a_key_get_llm_has_a_parameter_for_is_refused(key, parameter):
+@pytest.mark.parametrize('value', ['x', None])
+def test_a_key_get_llm_has_a_parameter_for_is_refused(key, parameter, value):
     with pytest.raises(ValueError, match=f"'{key}'.*get_llm's `{parameter}` parameter"):
-        _build({key: 'x'})
+        _build({key: value})
 
 
 def test_two_builds_from_one_dictionary_are_the_same():

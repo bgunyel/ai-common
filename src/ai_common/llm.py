@@ -153,9 +153,9 @@ def get_llm(model_name: ModelNames,
     is not a replacement for `stream: False`: it makes `.stream()` and
     `.astream()` send one ordinary request.
     OpenRouter takes every `ChatOpenRouter` field in it, by name or alias, as a
-    constructor argument and puts the rest in `model_kwargs`, for the SDK call:
-    `provider` is sent in the request body, and a key the SDK does not know
-    makes the call raise a `TypeError`. It raises
+    constructor argument and puts the rest in `model_kwargs`, which go to the
+    SDK call: `provider` is sent in the request body, and a key the SDK does not
+    know makes the call raise a `TypeError`. It raises
     `ValueError` for a key that one of the parameters above already sets, for
     `reasoning_effort` in a nested `model_kwargs`, and for one setting given
     twice: the same key directly and in a nested `model_kwargs`, a field's name

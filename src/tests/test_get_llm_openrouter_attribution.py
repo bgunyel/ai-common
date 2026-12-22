@@ -1,14 +1,15 @@
-"""`get_llm` routes OpenRouter app attribution to the client, not the body.
+"""`get_llm` routes OpenRouter app attribution to the client, not `model_kwargs`.
 
 `ChatOpenRouter` turns `app_url` / `app_title` into the `HTTP-Referer` /
 `X-Title` request headers, defaulting to LangChain's own docs URL and name. A
 caller that wants its spend attributed to itself sets them through `get_llm`'s
 own parameters: in `model_args` they are refused, and a `model_args` key that
 is not a `ChatOpenRouter` field reaches `model_kwargs`, whose entries langchain
-hands to the OpenRouter SDK call, which raises a `TypeError` for one it does
-not know. These tests pin both halves — the values land on the
-client fields, and nowhere in `model_kwargs`. The field-to-header mapping is
-langchain's, and is not tested here.
+hands to the OpenRouter SDK call: one the SDK knows, such as `provider`, is sent
+in the request body, and one it does not know raises a `TypeError`. These tests
+pin both halves — the values land on the client fields, and nowhere in
+`model_kwargs`. The field-to-header mapping is langchain's, and is not tested
+here.
 """
 import pytest
 from pydantic import SecretStr

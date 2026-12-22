@@ -147,8 +147,8 @@ def get_llm(
   [OpenRouter](#openrouter)). Every other provider ignores them, so a caller
   can pass the same values whatever the provider. They are parameters, not
   `model_args` keys, because every other provider forwards `model_args` into
-  its constructor, and `ChatAnthropic` and `ChatGroq` put an unknown keyword
-  in the request body.
+  its constructor, and on `ANTHROPIC`, `GROQ` and `OPENAI` every call to the
+  model would then fail with a `TypeError`.
 
 Supported `LlmServers`: `ANTHROPIC`, `GOOGLE`, `GROQ`, `OLLAMA`, `OPENAI`,
 `OPENROUTER`. `VLLM` is reserved but currently raises `NotImplementedError`.
@@ -252,9 +252,11 @@ mapped to a `reasoning={"effort": ..., "summary": "auto"}` block; pass
 
 Every other key in `model_args` that `ChatOpenRouter` has as a field, by name or
 alias (`max_tokens`, `seed`, `max_retries`, `timeout`, …), is set on the model.
-A key that is not a field, such as `provider`, is passed via `model_kwargs`,
-which langchain merges into the request body. A `model_kwargs` of your own is
-merged with those keys, but `reasoning_effort` in it raises a `ValueError`: pass
+A key that is not a field is passed via `model_kwargs`, whose entries langchain
+hands to the OpenRouter SDK call: `provider`, which the SDK knows, is sent in
+the request body, while a key it does not know makes the call fail with a
+`TypeError`, and no request is sent. A `model_kwargs` of your own is merged with
+those keys, but `reasoning_effort` in it raises a `ValueError`: pass
 that directly in `model_args`.
 
 Setting one thing twice raises a `ValueError` too: the same key directly and in

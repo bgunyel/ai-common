@@ -4,8 +4,9 @@
 `X-Title` request headers, defaulting to LangChain's own docs URL and name. A
 caller that wants its spend attributed to itself sets them through `get_llm`'s
 own parameters: in `model_args` they are refused, and a `model_args` key that
-is not a `ChatOpenRouter` field reaches `model_kwargs`, which langchain merges
-into the request *body*. These tests pin both halves — the values land on the
+is not a `ChatOpenRouter` field reaches `model_kwargs`, whose entries langchain
+hands to the OpenRouter SDK call, which raises a `TypeError` for one it does
+not know. These tests pin both halves — the values land on the
 client fields, and nowhere in `model_kwargs`. The field-to-header mapping is
 langchain's, and is not tested here.
 """
@@ -78,8 +79,9 @@ def test_a_passed_value_overrides_the_environment_variables(monkeypatch):
 @pytest.mark.parametrize(
     'model_name, model_provider',
     [
-        # The two constructors that move an unknown keyword into model_kwargs,
-        # i.e. the two where a leaked value would reach the request body.
+        # Two of the constructors that move an unknown keyword into
+        # model_kwargs, where a leaked value would show and then make every
+        # call fail.
         (ModelNames.GPT_5_1, LlmServers.ANTHROPIC),  # no alias entry: falls through to its own value
         (ModelNames.GPT_OSS_120B, LlmServers.GROQ),
     ],

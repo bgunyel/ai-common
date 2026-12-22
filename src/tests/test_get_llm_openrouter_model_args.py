@@ -1,10 +1,11 @@
-"""`get_llm` sorts OpenRouter `model_args` into client fields and request body.
+"""`get_llm` sorts OpenRouter `model_args` into client fields and `model_kwargs`.
 
 `ChatOpenRouter` refuses its own fields inside `model_kwargs`, so a setting it
 has as a field (`max_tokens`, `seed`, ...) has to be a constructor argument,
-and only what it has no field for (`provider`, ...) belongs in `model_kwargs`,
-which langchain merges into the request body. The models are built here and
-never called.
+and only what it has no field for (`provider`, ...) belongs in `model_kwargs`.
+Langchain hands those to the OpenRouter SDK call: `provider` is sent in the
+request body, and a key the SDK does not know makes the call fail. The models
+are built here and never called.
 """
 import pytest
 from langchain_openrouter import ChatOpenRouter

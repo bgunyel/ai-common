@@ -62,9 +62,12 @@ def failing_server():
 
 @contextmanager
 def _time_limit():
-    """Stop a call that is still retrying, which could go on for an hour."""
+    """Fail a call that is still running, which could retry for an hour."""
     def stop(signum, frame):
-        raise TimeoutError(f'still retrying after {_TIME_LIMIT_SECONDS} seconds')
+        # Not a TimeoutError: raised inside a socket read, httpcore turns it into
+        # a ReadTimeout, which the SDK retries. pytest.fail raises a
+        # BaseException, which neither of them catches.
+        pytest.fail(f'still running after {_TIME_LIMIT_SECONDS} seconds')
 
     previous = signal.signal(signal.SIGALRM, stop)
     signal.alarm(_TIME_LIMIT_SECONDS)

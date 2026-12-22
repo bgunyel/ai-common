@@ -13,6 +13,11 @@ from pydantic import Field, SecretStr, ValidationError
 from ai_common.enums import LlmServers, ModelNames
 from ai_common.llm import get_llm
 
+# ChatOpenRouter would move a key that is not a field into `model_kwargs` itself,
+# with a warning. The result is the same, so only the warning tells that apart
+# from `get_llm`'s move.
+pytestmark = pytest.mark.filterwarnings('error')
+
 
 def _build(model_args):
     return get_llm(
@@ -34,8 +39,6 @@ def test_a_setting_chatopenrouter_has_as_a_field_is_set_on_the_model(field, valu
     assert llm.model_kwargs == {}
 
 
-# ChatOpenRouter would move the key itself, with a warning.
-@pytest.mark.filterwarnings('error')
 def test_a_key_that_is_not_a_field_goes_into_model_kwargs():
     llm = _build({'provider': {'order': ['x']}})
 

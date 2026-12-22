@@ -95,6 +95,8 @@ def test_reasoning_is_used_as_is():
     assert llm.reasoning == {'max_tokens': 2000}
 
 
+# ChatOpenRouter would move the key that is not a field itself, with a warning.
+@pytest.mark.filterwarnings('error')
 def test_the_callers_model_kwargs_are_merged_with_the_other_keys():
     llm = _build({'model_kwargs': {'top_k': 5}, 'provider': {'order': ['x']}})
 

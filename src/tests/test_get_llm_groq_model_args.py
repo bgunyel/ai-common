@@ -1,4 +1,7 @@
-"""`get_llm` puts Groq's `top_p` in `model_kwargs`, beside the caller's own keys.
+"""What `get_llm` does with Groq's `model_args`, and the default it adds.
+
+`top_p` goes into `model_kwargs`, beside the caller's own keys, `reasoning`
+becomes `reasoning_effort`, and `service_tier` is `"auto"`.
 
 `ChatGroq` has no `top_p` field, so `top_p` has to travel in `model_kwargs`,
 which langchain passes to the Groq SDK as keyword arguments. The SDK refuses a
@@ -49,3 +52,16 @@ def test_top_p_or_model_kwargs_alone_is_kept_as_given(model_args, model_kwargs):
     llm = _build(model_args)
 
     assert llm.model_kwargs == model_kwargs
+
+
+def test_reasoning_alone_becomes_reasoning_effort():
+    llm = _build({'reasoning': 'high'})
+
+    assert llm.reasoning_effort == 'high'
+    assert llm.model_kwargs == {}
+
+
+def test_service_tier_is_auto_when_not_given():
+    llm = _build({})
+
+    assert llm.service_tier == 'auto'

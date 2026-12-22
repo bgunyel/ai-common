@@ -22,8 +22,7 @@ _NESTED_AND_UNKNOWN = {'model_kwargs': {'nested_key': 1}, 'unknown_key': 2}
 @pytest.mark.parametrize(
     'model_name, model_provider, model_args',
     [
-        # No alias entry: falls through to its own value. ChatAnthropic has no
-        # `reasoning_effort` to map, so only the keys it takes are passed.
+        # GPT_5_1 has no alias entry: it falls through to its own value.
         (ModelNames.GPT_5_1, LlmServers.ANTHROPIC, {'temperature': 0.5}),
         (ModelNames.GPT_5_1, LlmServers.ANTHROPIC, _NESTED_AND_UNKNOWN),
         (ModelNames.GEMINI_3_1_FLASH_LITE, LlmServers.GOOGLE, _SAMPLING),
@@ -35,6 +34,7 @@ _NESTED_AND_UNKNOWN = {'model_kwargs': {'nested_key': 1}, 'unknown_key': 2}
         (ModelNames.GPT_5_1, LlmServers.OPENAI, _SAMPLING),
         (ModelNames.GPT_5_1, LlmServers.OPENAI, _SAMPLING | _NESTED_AND_UNKNOWN),
         (ModelNames.GPT_OSS_120B, LlmServers.OLLAMA, _SAMPLING),
+        (ModelNames.GPT_OSS_120B, LlmServers.OLLAMA, _NESTED_AND_UNKNOWN),
         (ModelNames.DEEPSEEK_V_3_2, LlmServers.OPENROUTER, _SAMPLING),
         (ModelNames.DEEPSEEK_V_3_2, LlmServers.OPENROUTER, _SAMPLING | _NESTED_AND_UNKNOWN),
     ],

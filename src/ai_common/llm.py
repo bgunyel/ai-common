@@ -258,8 +258,9 @@ def get_llm(model_name: ModelNames,
             if app_title is not None:
                 attribution['app_title'] = app_title
             # ChatOpenRouter refuses its own fields inside `model_kwargs`. The
-            # names, aliases included, are read from the class because they
-            # differ between the langchain-openrouter versions allowed here.
+            # names, aliases included, are read from the class because they may
+            # change between langchain-openrouter versions. It would move the
+            # other keys to `model_kwargs` itself, but with a warning for each.
             field_names = get_pydantic_field_names(ChatOpenRouter)
             model_kwargs = model_args.pop('model_kwargs', None) or {}
             fields = {}

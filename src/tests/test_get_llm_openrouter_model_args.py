@@ -7,7 +7,8 @@ which langchain merges into the request body. The models are built here and
 never called.
 """
 import pytest
-from pydantic import SecretStr, ValidationError
+from langchain_openrouter import ChatOpenRouter
+from pydantic import Field, SecretStr, ValidationError
 
 from ai_common.enums import LlmServers, ModelNames
 from ai_common.llm import get_llm
@@ -55,6 +56,20 @@ def test_a_setting_given_by_its_alias_is_set_on_the_model(alias, field, value):
 
     assert getattr(llm, field) == value
     assert llm.model_kwargs == {}
+
+
+def test_the_field_names_come_from_the_chatopenrouter_class(monkeypatch):
+    # A field that only a later langchain-openrouter would have.
+    class LaterChatOpenRouter(ChatOpenRouter):
+        later_field: int | None = Field(default=None, alias='later_alias')
+
+    monkeypatch.setattr('ai_common.llm.ChatOpenRouter', LaterChatOpenRouter)
+
+    for key in ('later_field', 'later_alias'):
+        llm = _build({key: 7})
+
+        assert llm.later_field == 7
+        assert llm.model_kwargs == {}
 
 
 def test_empty_model_args_keep_the_defaults():

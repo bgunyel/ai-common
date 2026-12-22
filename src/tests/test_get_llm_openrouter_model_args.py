@@ -1,0 +1,124 @@
+"""`get_llm` sorts OpenRouter `model_args` into client fields and request body.
+
+`ChatOpenRouter` refuses its own fields inside `model_kwargs`, so a setting it
+has as a field (`max_tokens`, `seed`, ...) has to be a constructor argument,
+and only what it has no field for (`provider`, ...) belongs in `model_kwargs`,
+which langchain merges into the request body. The models are built here and
+never called.
+"""
+import pytest
+from pydantic import SecretStr, ValidationError
+
+from ai_common.enums import LlmServers, ModelNames
+from ai_common.llm import get_llm
+
+
+def _build(model_args):
+    return get_llm(
+        model_name=ModelNames.DEEPSEEK_V_3_2,
+        model_provider=LlmServers.OPENROUTER,
+        api_key=SecretStr('sk-or-test'),
+        model_args=model_args,
+    )
+
+
+@pytest.mark.parametrize(
+    'field, value',
+    [('max_tokens', 400), ('seed', 1), ('max_retries', 1), ('streaming', True)],
+)
+def test_a_setting_chatopenrouter_has_as_a_field_is_set_on_the_model(field, value):
+    llm = _build({field: value})
+
+    assert getattr(llm, field) == value
+    assert llm.model_kwargs == {}
+
+
+def test_a_key_that_is_not_a_field_goes_into_model_kwargs():
+    llm = _build({'provider': {'order': ['x']}})
+
+    assert llm.model_kwargs == {'provider': {'order': ['x']}}
+
+
+def test_fields_and_other_keys_work_together():
+    llm = _build({'max_tokens': 400, 'provider': {'order': ['x']}})
+
+    assert llm.max_tokens == 400
+    assert llm.model_kwargs == {'provider': {'order': ['x']}}
+
+
+@pytest.mark.parametrize(
+    'alias, field, value',
+    [('timeout', 'request_timeout', 5000), ('stop_sequences', 'stop', ['END'])],
+)
+def test_a_setting_given_by_its_alias_is_set_on_the_model(alias, field, value):
+    llm = _build({alias: value})
+
+    assert getattr(llm, field) == value
+    assert llm.model_kwargs == {}
+
+
+def test_empty_model_args_keep_the_defaults():
+    llm = _build({})
+
+    assert llm.temperature == 0
+    assert llm.top_p == 0.95
+    assert llm.reasoning == {'effort': None, 'summary': 'auto'}
+    assert llm.model_kwargs == {}
+
+
+def test_reasoning_effort_becomes_the_reasoning_block():
+    llm = _build({'reasoning_effort': 'high'})
+
+    assert llm.reasoning == {'effort': 'high', 'summary': 'auto'}
+
+
+def test_reasoning_is_used_as_is():
+    llm = _build({'reasoning': {'max_tokens': 2000}})
+
+    assert llm.reasoning == {'max_tokens': 2000}
+
+
+def test_reasoning_with_reasoning_effort_is_refused():
+    with pytest.raises(ValueError, match=r"'reasoning'.*'reasoning_effort'"):
+        _build({'reasoning': {'effort': 'low'}, 'reasoning_effort': 'high'})
+
+
+def test_the_callers_model_kwargs_are_merged_with_the_other_keys():
+    llm = _build({'model_kwargs': {'top_k': 5}, 'provider': {'order': ['x']}})
+
+    assert llm.model_kwargs == {'top_k': 5, 'provider': {'order': ['x']}}
+
+
+def test_a_key_in_model_kwargs_and_beside_it_is_refused():
+    with pytest.raises(ValueError, match="'top_k'"):
+        _build({'model_kwargs': {'top_k': 5}, 'top_k': 6})
+
+
+def test_a_field_inside_the_callers_model_kwargs_is_refused_by_chatopenrouter():
+    with pytest.raises(ValidationError, match='max_tokens.*should be specified explicitly'):
+        _build({'model_kwargs': {'max_tokens': 400}})
+
+
+@pytest.mark.parametrize(
+    'key, parameter',
+    [
+        ('model', 'model_name'),
+        ('model_name', 'model_name'),
+        ('api_key', 'api_key'),
+        ('openrouter_api_key', 'api_key'),
+        ('app_url', 'app_url'),
+        ('app_title', 'app_title'),
+    ],
+)
+def test_a_key_get_llm_has_a_parameter_for_is_refused(key, parameter):
+    with pytest.raises(ValueError, match=f"'{key}'.*get_llm's `{parameter}` parameter"):
+        _build({key: 'x'})
+
+
+def test_two_builds_from_one_dictionary_are_the_same():
+    model_args = {'temperature': 0.7, 'top_p': 0.5, 'reasoning_effort': 'high'}
+
+    for llm in (_build(model_args), _build(model_args)):
+        assert llm.temperature == 0.7
+        assert llm.top_p == 0.5
+        assert llm.reasoning == {'effort': 'high', 'summary': 'auto'}

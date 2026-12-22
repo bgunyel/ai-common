@@ -1,5 +1,6 @@
 from typing import Any
 from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.utils import get_pydantic_field_names
 from langchain_anthropic import ChatAnthropic
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
@@ -97,6 +98,17 @@ MODEL_NAME_ALIAS_DICT = {
 
     }
 
+# `model_args` keys the OpenRouter branch refuses, each with the `get_llm`
+# parameter that sets the same thing.
+_OPENROUTER_KEYS_WITH_A_PARAMETER = {
+    'model': 'model_name',
+    'model_name': 'model_name',
+    'api_key': 'api_key',
+    'openrouter_api_key': 'api_key',
+    'app_url': 'app_url',
+    'app_title': 'app_title',
+}
+
 
 def load_ollama_model(model_name: str, ollama_url: str) -> None:
     _check_and_pull_ollama_model(model_name=model_name, ollama_url=ollama_url)
@@ -120,13 +132,25 @@ def get_llm(model_name: ModelNames,
     OpenRouter branch (which says why); every other provider ignores them, so
     a caller can pass one definition of them without knowing the provider.
 
-    They are parameters rather than `model_args` keys, although the OpenRouter
-    branch could pop them the way it pops `temperature`. Every other branch
-    forwards `model_args` whole into its constructor, so a provider-agnostic
-    caller that put them there would hand them to that provider instead:
-    `ChatAnthropic` and `ChatGroq` move an unknown constructor keyword into
-    `model_kwargs`, the request body (measured against this lock).
+    They are parameters rather than `model_args` keys, and the OpenRouter
+    branch refuses them there. Every other branch forwards `model_args` whole
+    into its constructor, so a provider-agnostic caller that put them there
+    would hand them to that provider instead: `ChatAnthropic` and `ChatGroq`
+    move an unknown constructor keyword into `model_kwargs`, the request body
+    (measured against this lock).
+
+    `model_args` is never changed, so one dictionary can build many models.
+    OpenRouter takes every `ChatOpenRouter` field in it, by name or alias, as a
+    constructor argument and sends the rest in `model_kwargs`. It raises
+    `ValueError` for a key that one of the parameters above already sets, for
+    `reasoning` together with `reasoning_effort`, and for a key given both
+    directly and in a nested `model_kwargs`.
     """
+    # The branches below take keys out of `model_args`, and the constructors
+    # write unknown keys into the `model_kwargs` they are given.
+    model_args = dict(model_args)
+    if model_args.get('model_kwargs') is not None:
+        model_args['model_kwargs'] = dict(model_args['model_kwargs'])
 
     # model_name_str = MODEL_NAME_ALIAS_DICT[model_name.value][model_provider.value] if model_name.value in MODEL_NAME_ALIAS_DICT.keys() else model_name.value
     model_name_str = get_model_name_alias(model_name=model_name, model_provider=model_provider)
@@ -205,12 +229,20 @@ def get_llm(model_name: ModelNames,
                 **model_args,
             )
         case LlmServers.OPENROUTER:
+            for key, parameter in _OPENROUTER_KEYS_WITH_A_PARAMETER.items():
+                if key in model_args:
+                    raise ValueError(f"model_args holds '{key}': use get_llm's `{parameter}` parameter instead.")
             temperature = model_args.pop('temperature', 0)
             top_p = model_args.pop('top_p', 0.95)
-            reasoning = {
-                'effort': model_args.pop('reasoning_effort', None),
-                'summary': 'auto',
-            }
+            if 'reasoning' in model_args:
+                if 'reasoning_effort' in model_args:
+                    raise ValueError("model_args holds both 'reasoning' and 'reasoning_effort': pass only one of them.")
+                reasoning = model_args.pop('reasoning')
+            else:
+                reasoning = {
+                    'effort': model_args.pop('reasoning_effort', None),
+                    'summary': 'auto',
+                }
             # ChatOpenRouter sends `app_url` / `app_title` as the `HTTP-Referer`
             # / `X-Title` headers, which OpenRouter's dashboard attributes the
             # spend to. Left unset they come from `OPENROUTER_APP_URL` /
@@ -225,14 +257,28 @@ def get_llm(model_name: ModelNames,
                 attribution['app_url'] = app_url
             if app_title is not None:
                 attribution['app_title'] = app_title
+            # ChatOpenRouter refuses its own fields inside `model_kwargs`. The
+            # names, aliases included, are read from the class because they
+            # differ between the langchain-openrouter versions allowed here.
+            field_names = get_pydantic_field_names(ChatOpenRouter)
+            model_kwargs = model_args.pop('model_kwargs', None) or {}
+            fields = {}
+            for key, value in model_args.items():
+                if key in field_names:
+                    fields[key] = value
+                elif key in model_kwargs:
+                    raise ValueError(f"model_args holds '{key}' both directly and in its 'model_kwargs'.")
+                else:
+                    model_kwargs[key] = value
             llm = ChatOpenRouter(
                 model = model_name_str,
                 api_key=api_key,
                 temperature=temperature,
                 top_p=top_p,
                 reasoning=reasoning,
-                model_kwargs=model_args,
+                model_kwargs=model_kwargs,
                 **attribution,
+                **fields,
             )
 
         case LlmServers.VLLM:

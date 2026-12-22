@@ -256,6 +256,10 @@ Setting one thing twice raises a `ValueError` too: the same key directly and in
 two keys for one field (`reasoning_effort` and `reasoning`, `provider` and
 `openrouter_provider`, `stream` and `streaming`).
 
+A `max_retries` of 0 or below means no retries. A positive value is not a count
+of retries: each unit allows about 150 seconds of retrying. A `client` of your
+own keeps its own retry settings, whatever `max_retries` is.
+
 The model name, the API key, `app_url` and `app_title` have their own `get_llm`
 parameters, and raise a `ValueError` in `model_args`.
 

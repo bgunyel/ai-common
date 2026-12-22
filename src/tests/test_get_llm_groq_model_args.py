@@ -1,8 +1,9 @@
-"""`get_llm` sends Groq's `top_p` in `model_kwargs`, beside the caller's own keys.
+"""`get_llm` puts Groq's `top_p` in `model_kwargs`, beside the caller's own keys.
 
 `ChatGroq` has no `top_p` field, so `top_p` has to travel in `model_kwargs`,
-which langchain merges into the request body. The models are built here and
-never called.
+which langchain passes to the Groq SDK as keyword arguments. The SDK refuses a
+name it does not know, such as the `q` used here, but only when the model is
+called. The models are built here and never called.
 """
 import pytest
 from pydantic import SecretStr
@@ -44,7 +45,7 @@ def test_top_p_given_twice_is_refused_even_with_equal_values(nested):
         ({'model_kwargs': {'q': 1}}, {'q': 1}),
     ],
 )
-def test_top_p_or_model_kwargs_alone_is_sent_as_given(model_args, model_kwargs):
+def test_top_p_or_model_kwargs_alone_is_kept_as_given(model_args, model_kwargs):
     llm = _build(model_args)
 
     assert llm.model_kwargs == model_kwargs

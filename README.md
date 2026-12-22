@@ -154,8 +154,10 @@ Supported `LlmServers`: `ANTHROPIC`, `GOOGLE`, `GROQ`, `OLLAMA`, `OPENAI`,
 `OPENROUTER`. `VLLM` is reserved but currently raises `NotImplementedError`.
 
 On `ANTHROPIC`, `GROQ`, `OPENAI` and `OPENROUTER`, `stream` in `model_args`,
-directly or in `model_kwargs`, raises a `ValueError` whatever its value. Pass
-`streaming` instead. `.stream()` and `.astream()` stream without either key.
+directly or in `model_kwargs`, raises a `ValueError` whatever its value. Remove
+it: `.stream()` and `.astream()` stream without it. To make `invoke` stream as
+well, pass `streaming: True`. Do not turn `stream: False` into
+`streaming: False`, which stops `.stream()` and `.astream()` from streaming.
 
 ### OpenAI
 

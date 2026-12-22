@@ -31,15 +31,29 @@ def _build(model_name, model_provider, model_args):
 @pytest.mark.parametrize('model_name, model_provider, model_args', _REFUSING)
 @pytest.mark.parametrize('value', [True, False, None])
 def test_stream_is_refused_whatever_its_value(model_name, model_provider, model_args, value):
-    with pytest.raises(ValueError, match="'stream'.*'streaming'"):
+    with pytest.raises(ValueError, match="'stream'.*remove it.*'streaming': True"):
         _build(model_name, model_provider, model_args | {'stream': value})
 
 
 @pytest.mark.parametrize('model_name, model_provider, model_args', _REFUSING)
 @pytest.mark.parametrize('value', [True, False, None])
 def test_stream_in_model_kwargs_is_refused(model_name, model_provider, model_args, value):
-    with pytest.raises(ValueError, match="'stream' in its 'model_kwargs'.*'streaming'"):
+    with pytest.raises(ValueError, match="'stream' in its 'model_kwargs'.*remove it.*'streaming': True"):
         _build(model_name, model_provider, model_args | {'model_kwargs': {'stream': value}})
+
+
+def _fail_the_test(**kwargs):
+    pytest.fail('the model was built')
+
+
+@pytest.mark.parametrize('model_name, model_provider, model_args', _REFUSING)
+@pytest.mark.parametrize('stream_args', [{'stream': True}, {'model_kwargs': {'stream': True}}])
+def test_stream_is_refused_before_the_model_is_built(monkeypatch, model_name, model_provider, model_args, stream_args):
+    for constructor in ('ChatAnthropic', 'ChatGroq', 'ChatOpenAI', 'ChatOpenRouter'):
+        monkeypatch.setattr(f'ai_common.llm.{constructor}', _fail_the_test)
+
+    with pytest.raises(ValueError, match="'stream'"):
+        _build(model_name, model_provider, model_args | stream_args)
 
 
 @pytest.mark.parametrize('model_name, model_provider, model_args', _REFUSING)
@@ -47,6 +61,8 @@ def test_streaming_is_set_on_the_model(model_name, model_provider, model_args):
     llm = _build(model_name, model_provider, model_args | {'streaming': True})
 
     assert llm.streaming is True
+    # The refusal rests on this: a `stream` field would be a valid argument.
+    assert 'stream' not in type(llm).model_fields
 
 
 # Neither one sends the `stream` it is given to the server.

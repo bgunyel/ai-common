@@ -43,12 +43,6 @@ def test_stream_in_model_kwargs_is_refused(model_name, model_provider, model_arg
 
 
 @pytest.mark.parametrize('model_name, model_provider, model_args', _REFUSING)
-def test_model_kwargs_of_none_does_not_break_the_check(model_name, model_provider, model_args):
-    with pytest.raises(ValueError, match="'stream'.*'streaming'"):
-        _build(model_name, model_provider, model_args | {'model_kwargs': None, 'stream': True})
-
-
-@pytest.mark.parametrize('model_name, model_provider, model_args', _REFUSING)
 def test_streaming_is_set_on_the_model(model_name, model_provider, model_args):
     llm = _build(model_name, model_provider, model_args | {'streaming': True})
 

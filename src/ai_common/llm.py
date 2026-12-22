@@ -109,12 +109,11 @@ _OPENROUTER_KEYS_WITH_A_PARAMETER = {
 }
 
 # Keys that set the same thing as a `ChatOpenRouter` field without being a name
-# or an alias of it: `reasoning_effort` is `get_llm`'s own, and the other two
-# are what ChatOpenRouter calls those fields in the request body.
+# or an alias of it: `reasoning_effort` is `get_llm`'s own, and `provider` is
+# what ChatOpenRouter calls that field in the request body.
 _OPENROUTER_FIELD_BY_OTHER_KEY = {
     'reasoning_effort': 'reasoning',
     'provider': 'openrouter_provider',
-    'stream': 'streaming',
 }
 
 
@@ -148,6 +147,11 @@ def get_llm(model_name: ModelNames,
     (measured against this lock).
 
     `model_args` is never changed, so one dictionary can build many models.
+    Anthropic, Groq, OpenAI and OpenRouter raise `ValueError` for `stream`,
+    directly or in a nested `model_kwargs`, whatever its value: remove it, or
+    pass `streaming: True` to make `invoke` stream as well. `streaming: False`
+    is not a replacement for `stream: False`: it makes `.stream()` and
+    `.astream()` send one ordinary request.
     OpenRouter takes every `ChatOpenRouter` field in it, by name or alias, as a
     constructor argument and sends the rest in `model_kwargs`. It raises
     `ValueError` for a key that one of the parameters above already sets, for
@@ -166,6 +170,15 @@ def get_llm(model_name: ModelNames,
     model_args = dict(model_args)
     if model_args.get('model_kwargs') is not None:
         model_args['model_kwargs'] = dict(model_args['model_kwargs'])
+
+    # None of these chat models has a `stream` field (theirs is `streaming`),
+    # so a `stream` would go into the request, where a true value makes `invoke`
+    # raise an `AttributeError` that does not name it.
+    if model_provider in (LlmServers.ANTHROPIC, LlmServers.GROQ, LlmServers.OPENAI, LlmServers.OPENROUTER):
+        if 'stream' in model_args:
+            raise ValueError("model_args holds 'stream': remove it, or use 'streaming': True to make 'invoke' stream as well.")
+        if 'stream' in (model_args.get('model_kwargs') or {}):
+            raise ValueError("model_args holds 'stream' in its 'model_kwargs': remove it, or put 'streaming': True directly in model_args to make 'invoke' stream as well.")
 
     # model_name_str = MODEL_NAME_ALIAS_DICT[model_name.value][model_provider.value] if model_name.value in MODEL_NAME_ALIAS_DICT.keys() else model_name.value
     model_name_str = get_model_name_alias(model_name=model_name, model_provider=model_provider)

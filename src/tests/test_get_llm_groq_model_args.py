@@ -10,6 +10,10 @@ from pydantic import SecretStr
 from ai_common.enums import LlmServers, ModelNames
 from ai_common.llm import get_llm
 
+# ChatGroq would move `top_p` into `model_kwargs` itself, with a warning. The
+# result is the same, so only the warning tells that apart from `get_llm`'s move.
+pytestmark = pytest.mark.filterwarnings('error')
+
 
 def _build(model_args):
     return get_llm(
@@ -32,8 +36,6 @@ def test_top_p_given_twice_is_refused_even_with_equal_values(nested):
         _build({'top_p': 0.5, 'model_kwargs': {'top_p': nested}})
 
 
-# ChatGroq would move `top_p` itself, with a warning.
-@pytest.mark.filterwarnings('error')
 @pytest.mark.parametrize(
     'model_args, model_kwargs',
     [

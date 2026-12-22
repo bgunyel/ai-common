@@ -1,0 +1,47 @@
+# This repository's own pytest suite, on every push to a dev-NN branch and on
+# every pull request into dev-NN or main. Until this workflow it ran in no CI.
+#
+# The environment is the whole lock, every group: src/tests/test_environment_sync.py
+# fails on an environment that is not exactly uv.lock. No secret is needed: the
+# suite calls no provider and runs without a .env.
+#
+# Not here: ruff. It still reports errors in existing code, so it would fail
+# on every run.
+#
+# The check name is `tests`; main's ruleset requires it by that name.
+name: tests
+run-name: >-
+  ${{ github.event_name == 'pull_request'
+      && format('#{0} tests: {1}', github.event.pull_request.number, github.event.pull_request.title)
+      || format('tests on {0}', github.ref_name) }}
+
+on:
+  pull_request:
+    branches: ['dev-*', main]
+  push:
+    branches: ['dev-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.12.5"
+          enable-cache: false
+      - name: install the locked environment, every group
+        run: uv sync --locked --all-groups
+      - name: tests
+        run: uv run --frozen --group test pytest -q src/tests

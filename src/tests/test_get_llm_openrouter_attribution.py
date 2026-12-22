@@ -2,11 +2,12 @@
 
 `ChatOpenRouter` turns `app_url` / `app_title` into the `HTTP-Referer` /
 `X-Title` request headers, defaulting to LangChain's own docs URL and name. A
-caller that wants its spend attributed to itself has to set them as
-constructor arguments: anything left in `model_args` reaches `model_kwargs`,
-which langchain merges into the request *body*. These tests pin both halves —
-the values land on the client fields, and nowhere in `model_kwargs`. The
-field-to-header mapping is langchain's, and is not tested here.
+caller that wants its spend attributed to itself sets them through `get_llm`'s
+own parameters: in `model_args` they are refused, and a `model_args` key that
+is not a `ChatOpenRouter` field reaches `model_kwargs`, which langchain merges
+into the request *body*. These tests pin both halves — the values land on the
+client fields, and nowhere in `model_kwargs`. The field-to-header mapping is
+langchain's, and is not tested here.
 """
 import pytest
 from pydantic import SecretStr

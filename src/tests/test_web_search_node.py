@@ -1,4 +1,4 @@
-"""What `WebSearchNode` returns for the sources it summarizes.
+"""What `WebSearchNode` sends for its sources, and what it returns.
 
 A local server answers in place of the provider, and a stub in place of the web
 search. Nothing is sent to OpenRouter, to OpenAI or to Tavily. The message's
@@ -19,18 +19,28 @@ from ai_common import CfgBase, SearchQuery, TavilySearchCategory, TavilySearchDe
 from ai_common.components import WebSearchNode
 from ai_common.enums import LlmServers, ModelNames
 
+_TOPIC = 'agentic RAG'
 _SUMMARY = 'Agentic RAG lets the model decide what to retrieve.'
+_SECOND_SUMMARY = 'A reranker orders what was retrieved.'
 _REASONING = 'Thinking about the source.'
 
 # Different numbers, so that one count given for the other shows.
 _INPUT_TOKENS = 321
 _OUTPUT_TOKENS = 54
+_SECOND_INPUT_TOKENS = 40
+_SECOND_OUTPUT_TOKENS = 7
 
 _READ_SOURCE = {
     'title': 'A page that was read',
     'content': 'The snippet of the page that was read.',
     'raw_content': 'The whole text of the page that was read.',
     'score': 0.9,
+}
+_SECOND_READ_SOURCE = {
+    'title': 'Another page that was read',
+    'content': 'The snippet of the other page that was read.',
+    'raw_content': 'The whole text of the other page that was read.',
+    'score': 0.7,
 }
 # The search gives no raw content for a page it could not read.
 _UNREAD_SOURCE = {
@@ -83,7 +93,7 @@ def _openrouter_response():
     }
 
 
-def _openai_response():
+def _openai_response(summary=_SUMMARY, input_tokens=_INPUT_TOKENS, output_tokens=_OUTPUT_TOKENS):
     reasoning = {
         'type': 'reasoning',
         'id': 'rs_1',
@@ -94,7 +104,7 @@ def _openai_response():
         'id': 'msg_1',
         'role': 'assistant',
         'status': 'completed',
-        'content': [{'type': 'output_text', 'text': _SUMMARY, 'annotations': []}],
+        'content': [{'type': 'output_text', 'text': summary, 'annotations': []}],
     }
     return {
         'id': 'resp_1',
@@ -107,11 +117,11 @@ def _openai_response():
         'tool_choice': 'auto',
         'tools': [],
         'usage': {
-            'input_tokens': _INPUT_TOKENS,
+            'input_tokens': input_tokens,
             'input_tokens_details': {'cached_tokens': 0},
-            'output_tokens': _OUTPUT_TOKENS,
+            'output_tokens': output_tokens,
             'output_tokens_details': {'reasoning_tokens': 0},
-            'total_tokens': _INPUT_TOKENS + _OUTPUT_TOKENS,
+            'total_tokens': input_tokens + output_tokens,
         },
     }
 
@@ -121,22 +131,38 @@ class _Provider(NamedTuple):
     model_provider: LlmServers
     # Builds what the provider answers.
     response: Callable[[], dict]
+    # Reads, from a request, the messages sent to the model.
+    messages: Callable[[dict], list]
 
 
 _PROVIDERS = {
-    'OpenRouter': _Provider(ModelNames.DEEPSEEK_V_3_2, LlmServers.OPENROUTER, _openrouter_response),
-    'OpenAI': _Provider(ModelNames.GPT_5_1, LlmServers.OPENAI, _openai_response),
+    'OpenRouter': _Provider(
+        ModelNames.DEEPSEEK_V_3_2,
+        LlmServers.OPENROUTER,
+        _openrouter_response,
+        lambda request: request['messages'],
+    ),
+    'OpenAI': _Provider(
+        ModelNames.GPT_5_1,
+        LlmServers.OPENAI,
+        _openai_response,
+        lambda request: request['input'],
+    ),
 }
 
 
 @pytest.fixture
 def server():
-    """A local server that keeps each request and answers it with `server.response`."""
+    """A local server that keeps each request and answers it with `server.response`.
+
+    That is the response's body, or a function that builds it from the request.
+    """
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
-            request = self.rfile.read(int(self.headers['Content-Length']))
-            self.server.requests.append(json.loads(request))
-            body = json.dumps(self.server.response).encode()
+            request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            self.server.requests.append(request)
+            response = self.server.response
+            body = json.dumps(response(request) if callable(response) else response).encode()
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Content-Length', str(len(body)))
@@ -156,7 +182,7 @@ def server():
 
 
 def _node(server, provider):
-    model_name, model_provider, _ = _PROVIDERS[provider]
+    model_name, model_provider, *_ = _PROVIDERS[provider]
     return WebSearchNode(
         web_search_api_key=SecretStr('tvly-test'),
         model_params={
@@ -171,13 +197,30 @@ def _node(server, provider):
 
 def _summarize(server, provider, source):
     node = _node(server, provider)
-    return asyncio.run(node.summarize_source(topic='agentic RAG', source_dict=source))
+    return asyncio.run(node.summarize_source(topic=_TOPIC, source_dict=source))
 
 
 _SUMMARIZED = {
     'content': _SUMMARY,
     'token_usage': {'input_tokens': _INPUT_TOKENS, 'output_tokens': _OUTPUT_TOKENS},
 }
+
+
+@pytest.mark.parametrize('provider', _PROVIDERS)
+def test_asks_for_a_summary_of_the_raw_content_up_to_the_limit(server, provider):
+    server.response = _PROVIDERS[provider].response()
+    # One character longer than what is sent. The last character that is sent
+    # and the one that is not are unlike, so a cut one off either way shows.
+    sent = 'a' * 102_399 + 'b'
+
+    _summarize(server, provider, {**_READ_SOURCE, 'raw_content': sent + 'c'})
+
+    [request] = server.requests
+    [message] = _PROVIDERS[provider].messages(request)
+    assert message['role'] == 'user'
+    assert _TOPIC in message['content']
+    assert sent in message['content']
+    assert sent + 'c' not in message['content']
 
 
 @pytest.mark.parametrize('provider', _PROVIDERS)
@@ -198,7 +241,7 @@ def test_usage_is_read_when_the_response_names_another_model(server, provider):
 
 @pytest.mark.parametrize('provider', _PROVIDERS)
 def test_a_response_without_usage_is_refused(server, provider):
-    model_name, _, response = _PROVIDERS[provider]
+    model_name, _, response, _ = _PROVIDERS[provider]
     server.response = response()
     del server.response['usage']
 
@@ -225,38 +268,69 @@ def _search(server, sources):
     node = _node(server, 'OpenAI')
     node.web_search = Search()
     state = _State(
-        topic='agentic RAG',
-        search_queries=[SearchQuery(search_query='agentic RAG survey')],
+        topic=_TOPIC,
+        search_queries=[SearchQuery(search_query='retrieval survey')],
         token_usage={ModelNames.GPT_5_1: {'input_tokens': 1000, 'output_tokens': 2000}},
     )
     return asyncio.run(node.run_async(state, {'configurable': {'thread_id': 'thread'}}))
 
 
-def test_run_async_keeps_text_only_and_adds_up_the_token_usage(server):
-    server.response = _openai_response()
+# The unread source is between the two that are read.
+_SOURCES = {
+    'https://read.example': _READ_SOURCE,
+    'https://unread.example': _UNREAD_SOURCE,
+    'https://second.example': _SECOND_READ_SOURCE,
+}
 
-    state = _search(server, {'https://read.example': _READ_SOURCE, 'https://unread.example': _UNREAD_SOURCE})
 
-    assert state.unique_sources == {
-        'https://read.example': {'title': _READ_SOURCE['title'], 'content': _SUMMARY, 'score': 0.9},
-        'https://unread.example': {
-            'title': _UNREAD_SOURCE['title'],
-            'content': _UNREAD_SOURCE['content'],
-            'score': 0.4,
-        },
+def _asks_about_the_second_source(request):
+    [message] = _PROVIDERS['OpenAI'].messages(request)
+    return _SECOND_READ_SOURCE['raw_content'] in message['content']
+
+
+def _answer_each_source(request):
+    """A summary and token counts that differ between the two read sources."""
+    if _asks_about_the_second_source(request):
+        return _openai_response(_SECOND_SUMMARY, _SECOND_INPUT_TOKENS, _SECOND_OUTPUT_TOKENS)
+    return _openai_response()
+
+
+def test_run_async_keeps_each_summary_as_text_and_adds_up_the_token_usage(server):
+    server.response = _answer_each_source
+
+    state = _search(server, _SOURCES)
+
+    contents = {
+        'https://read.example': _SUMMARY,
+        'https://unread.example': _UNREAD_SOURCE['content'],
+        'https://second.example': _SECOND_SUMMARY,
     }
-    for content in (_SUMMARY, _UNREAD_SOURCE['content']):
+    assert state.unique_sources == {
+        url: {'title': _SOURCES[url]['title'], 'content': content, 'score': _SOURCES[url]['score']}
+        for url, content in contents.items()
+    }
+    for content in contents.values():
         assert f'Most relevant content from source:\n{content}\n==' in state.source_str
     assert _REASONING not in state.source_str
     assert state.token_usage[ModelNames.GPT_5_1] == {
-        'input_tokens': 1000 + _INPUT_TOKENS,
-        'output_tokens': 2000 + _OUTPUT_TOKENS,
+        'input_tokens': 1000 + _INPUT_TOKENS + _SECOND_INPUT_TOKENS,
+        'output_tokens': 2000 + _OUTPUT_TOKENS + _SECOND_OUTPUT_TOKENS,
     }
+    # One request for each read source, each about the topic.
+    assert len(server.requests) == 2
+    for request in server.requests:
+        [message] = _PROVIDERS['OpenAI'].messages(request)
+        assert _TOPIC in message['content']
 
 
-def test_run_async_fails_when_a_response_has_no_usage(server):
-    server.response = _openai_response()
-    del server.response['usage']
+def test_run_async_fails_when_one_response_of_two_has_no_usage(server):
+    def answer(request):
+        response = _answer_each_source(request)
+        if _asks_about_the_second_source(request):
+            del response['usage']
+        return response
+
+    server.response = answer
 
     with pytest.raises(ValueError, match=f'{re.escape(ModelNames.GPT_5_1.value)}.*no token usage'):
-        _search(server, {'https://read.example': _READ_SOURCE, 'https://unread.example': _UNREAD_SOURCE})
+        _search(server, _SOURCES)

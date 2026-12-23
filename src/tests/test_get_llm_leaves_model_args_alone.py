@@ -36,6 +36,9 @@ _NESTED_AND_UNKNOWN = {'model_kwargs': {'nested_key': 1}, 'unknown_key': 2}
         (ModelNames.GPT_OSS_120B, LlmServers.GROQ, _SAMPLING | _NESTED_AND_UNKNOWN),
         (ModelNames.GPT_5_1, LlmServers.OPENAI, _SAMPLING),
         (ModelNames.GPT_5_1, LlmServers.OPENAI, _SAMPLING | _NESTED_AND_UNKNOWN),
+        # Without a reasoning setting.
+        (ModelNames.GPT_5_1, LlmServers.OPENAI, {'temperature': 1, 'top_p': 0.9, 'logprobs': True}),
+        (ModelNames.GPT_5_1, LlmServers.OPENAI, {'reasoning': {'summary': 'auto'}, 'top_p': 0.9}),
         (ModelNames.GPT_OSS_120B, LlmServers.OLLAMA, _SAMPLING),
         (ModelNames.GPT_OSS_120B, LlmServers.OLLAMA, _NESTED_AND_UNKNOWN),
         (ModelNames.DEEPSEEK_V_3_2, LlmServers.OPENROUTER, _SAMPLING),

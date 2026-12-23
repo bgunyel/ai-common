@@ -188,6 +188,10 @@ def get_llm(model_name: ModelNames,
     Groq takes `top_p` only in `model_kwargs`, so a `top_p` given directly is
     added to a nested `model_kwargs`, whose other keys are kept. `top_p` given
     in both places raises `ValueError`, even with equal values.
+    On OpenAI a reasoning setting is optional. `temperature`, `top_p` and
+    `logprobs` are dropped, without an error, unless the effort is `"none"`, and
+    a missing effort counts: pass `reasoning_effort: "none"` to keep them, even
+    on a model whose own default is `"none"`.
     """
     # The branches below take keys out of `model_args`, and the constructors
     # write unknown keys into the `model_kwargs` they are given.
@@ -259,7 +263,9 @@ def get_llm(model_name: ModelNames,
                     'summary': 'auto',
                 }
 
-            if model_args['reasoning']['effort'] != 'none':
+            # A missing effort counts as not `'none'`, even where the model's own
+            # default is `'none'`. None is filled in for it.
+            if (model_args.get('reasoning') or {}).get('effort') != 'none':
                 _ = model_args.pop('top_p', 'N/A')
                 _ = model_args.pop('temperature', 'N/A')
                 _ = model_args.pop('logprobs', 'N/A')

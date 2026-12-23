@@ -1,8 +1,8 @@
 """`get_llm` on OpenAI, with and without a reasoning effort.
 
 `temperature` and `top_p` are kept only when the effort is `"none"`, so a
-missing effort drops them. `logprobs` is dropped at every effort, because the
-Responses API has no such argument. A model that is called sends its request to
+missing effort drops them. A `logprobs` given directly is dropped at every
+effort, because the Responses API has no such argument. A model that is called sends its request to
 a stubbed transport. Nothing is sent to OpenAI.
 """
 import json
@@ -53,13 +53,13 @@ def test_sampling_settings_are_dropped_without_a_reasoning_effort(model_args):
     assert (llm.temperature, llm.top_p, llm.logprobs) == (None, None, None)
 
 
-@pytest.mark.parametrize(
-    'model_args',
-    [
-        {'reasoning_effort': 'none'},
-        {'reasoning': {'effort': 'none'}},
-    ],
-)
+_EFFORT_NONE = [
+    {'reasoning_effort': 'none'},
+    {'reasoning': {'effort': 'none'}},
+]
+
+
+@pytest.mark.parametrize('model_args', _EFFORT_NONE)
 def test_effort_none_keeps_temperature_and_top_p_but_not_logprobs(model_args):
     llm = _build(model_args | _SAMPLING)
 
@@ -67,13 +67,7 @@ def test_effort_none_keeps_temperature_and_top_p_but_not_logprobs(model_args):
 
 
 # `False` would make a call raise the same `TypeError` as `True`.
-@pytest.mark.parametrize(
-    'model_args',
-    [
-        {'reasoning_effort': 'none'},
-        {'reasoning': {'effort': 'none'}},
-    ],
-)
+@pytest.mark.parametrize('model_args', _EFFORT_NONE)
 def test_effort_none_drops_a_false_logprobs_too(model_args):
     llm = _build(model_args | {'logprobs': False})
 

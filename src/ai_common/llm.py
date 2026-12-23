@@ -231,9 +231,9 @@ def get_llm(model_name: ModelNames,
     model whose own default is `"none"`. With a `reasoning` key in `model_args`,
     even `reasoning: None`, `reasoning_effort` does not keep them: put
     `"effort": "none"` in the `reasoning` block and leave `reasoning_effort` out.
-    A `logprobs` in `model_args` is always dropped on OpenAI, at every effort and
-    without an error, so a caller who asks for it gets none: the Responses API,
-    which is used here, has no such argument.
+    A `logprobs` given directly in `model_args` is always dropped on OpenAI, at
+    every effort and without an error, so a caller who asks for it gets none: the
+    Responses API, which is used here, has no such argument.
     """
     # The branches below take keys out of `model_args`, and the constructors
     # write unknown keys into the `model_kwargs` they are given.

@@ -180,9 +180,9 @@ model whose own default is `"none"`. With a `reasoning` key in `model_args`, eve
 `reasoning: None`, `reasoning_effort` does not keep them: put `"effort": "none"`
 in the `reasoning` block and leave `reasoning_effort` out.
 
-A `logprobs` in `model_args` is always dropped, at every effort and without an
-error, so a caller who asks for it gets none: the Responses API has no such
-argument.
+A `logprobs` given directly in `model_args` is always dropped, at every effort
+and without an error, so a caller who asks for it gets none: the Responses API has
+no such argument.
 
 Not every model accepts the effort `"none"`. `gpt-6.3-astra` and `gpt-6.2-sol`
 do not, so `temperature` and `top_p` cannot be used with them. `get_llm` does

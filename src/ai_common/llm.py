@@ -138,6 +138,9 @@ def get_llm(model_name: ModelNames,
     `app_url` / `app_title` are OpenRouter app attribution, read only by the
     OpenRouter branch (which says why); every other provider ignores them, so
     a caller can pass one definition of them without knowing the provider.
+    On OpenRouter `None` means "not given", so `ChatOpenRouter`'s own default
+    stays: `OPENROUTER_APP_URL` / `OPENROUTER_APP_TITLE` if set, otherwise
+    LangChain's own value. An empty string sends no header.
 
     They are parameters rather than `model_args` keys, and the OpenRouter
     branch refuses them there. Every other branch forwards `model_args` whole
@@ -264,7 +267,12 @@ def get_llm(model_name: ModelNames,
         case LlmServers.OPENROUTER:
             for key, parameter in _OPENROUTER_KEYS_WITH_A_PARAMETER.items():
                 if key in model_args:
-                    raise ValueError(f"model_args holds '{key}': use get_llm's `{parameter}` parameter instead.")
+                    message = f"model_args holds '{key}': use get_llm's `{parameter}` parameter instead."
+                    # In `model_args` a `None` would have meant "send no
+                    # header". These two parameters read it as "not given".
+                    if key in ('app_url', 'app_title') and model_args[key] is None:
+                        message += " To send no header, pass it an empty string: `None` keeps the default."
+                    raise ValueError(message)
             # Read from the class, because the fields may change between
             # langchain-openrouter versions.
             field_by_key = {}

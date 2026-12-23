@@ -158,20 +158,41 @@ def test_a_field_inside_the_callers_model_kwargs_is_refused_by_chatopenrouter():
 
 
 @pytest.mark.parametrize(
-    'key, parameter',
+    'key, parameter, value',
     [
-        ('model', 'model_name'),
-        ('model_name', 'model_name'),
-        ('api_key', 'api_key'),
-        ('openrouter_api_key', 'api_key'),
-        ('app_url', 'app_url'),
-        ('app_title', 'app_title'),
+        *[
+            (key, parameter, value)
+            for key, parameter in [
+                ('model', 'model_name'),
+                ('model_name', 'model_name'),
+                ('api_key', 'api_key'),
+                ('openrouter_api_key', 'api_key'),
+            ]
+            for value in ('x', None)
+        ],
+        # `None` for these two says more, and has its own test below. An empty
+        # string is not `None`.
+        *[(key, key, value) for key in ('app_url', 'app_title') for value in ('x', '')],
     ],
 )
-@pytest.mark.parametrize('value', ['x', None])
 def test_a_key_get_llm_has_a_parameter_for_is_refused(key, parameter, value):
-    with pytest.raises(ValueError, match=f"'{key}'.*get_llm's `{parameter}` parameter"):
+    with pytest.raises(ValueError) as error:
         _build({key: value})
+
+    assert str(error.value) == f"model_args holds '{key}': use get_llm's `{parameter}` parameter instead."
+
+
+@pytest.mark.parametrize('key', ['app_url', 'app_title'])
+def test_the_refusal_of_a_none_app_header_says_how_to_send_none(key):
+    # ChatOpenRouter reads `None` as "send no header", get_llm's parameter as
+    # "not given", so naming the parameter alone would keep the default header.
+    with pytest.raises(ValueError) as error:
+        _build({key: None})
+
+    assert str(error.value) == (
+        f"model_args holds '{key}': use get_llm's `{key}` parameter instead. "
+        "To send no header, pass it an empty string: `None` keeps the default."
+    )
 
 
 def test_two_builds_from_one_dictionary_are_the_same():

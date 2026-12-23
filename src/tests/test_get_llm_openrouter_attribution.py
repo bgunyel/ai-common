@@ -76,6 +76,20 @@ def test_a_passed_value_overrides_the_environment_variables(monkeypatch):
     assert llm.app_title == 'example-app'
 
 
+@pytest.mark.parametrize('variables_set', [False, True])
+def test_an_empty_string_reaches_the_client_fields(monkeypatch, variables_set):
+    # ChatOpenRouter sends no header for an empty field, so `''` must not be
+    # taken for "not given".
+    if variables_set:
+        monkeypatch.setenv('OPENROUTER_APP_URL', 'https://from-the-shell.example')
+        monkeypatch.setenv('OPENROUTER_APP_TITLE', 'from-the-shell')
+
+    llm = _build(app_url='', app_title='')
+
+    assert llm.app_url == ''
+    assert llm.app_title == ''
+
+
 @pytest.mark.parametrize(
     'model_name, model_provider',
     [

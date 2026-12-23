@@ -569,10 +569,12 @@ def _awaiting_enrichment(llm_server: str, project: str):
     the literal read the partial index, ``$1`` a ``Seq Scan``.
 
     **Only this project's rows.** Several projects write to one log, and each
-    sweeps with its own OpenRouter key. A generation asked for with a key that
-    does not know it draws the same *Generation <id> not found* as one that does
-    not exist, and past the give-up bound that is stamped ``ABSENT``, for good:
-    one project's exit would have written off another's records. In
+    sweeps with its own OpenRouter key. What the endpoint answers for a
+    generation of another account is **not observed**. The expected answer is the
+    *Generation <id> not found* that an unknown id draws, and past the give-up
+    bound that is stamped ``ABSENT``, for good: one project's exit would have
+    written off another's records. Between keys of one account it may be found,
+    and then the term costs nothing. In
     clause-and-effect the log had one writer and no such term. The project is the
     run's, so an attempt whose run row never landed is no project's and is not
     swept. The socket opens the run before it writes an attempt, so that takes a

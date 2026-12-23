@@ -1738,10 +1738,10 @@ def test_a_row_with_no_id_on_another_server_or_already_stamped_stays_out():
 
 def test_another_projects_row_is_neither_asked_for_nor_written_off():
     """
-    Several projects write to one log, each with its own OpenRouter key. A key
-    that does not know a generation gets the same *not found* as for one that
-    does not exist, so an old row of another project would have been stamped
-    ``ABSENT`` by this one's sweep, for good. It is not in the working set, nor
+    Several projects write to one log, each with its own OpenRouter key. If a key
+    of another account gets the *not found* that an unknown id gets, an old row of
+    another project would have been stamped ``ABSENT`` by this one's sweep, for
+    good. It is not in the working set, nor
     can it be the control.
     """
     table = AttemptTable([

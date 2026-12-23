@@ -108,12 +108,23 @@ _OPENROUTER_KEYS_WITH_A_PARAMETER = {
     'app_title': 'app_title',
 }
 
+# The OpenRouter SDK's `chat.send` arguments for what the `app_url` and
+# `app_title` parameters set. They reach that call through `model_kwargs`, so
+# they are refused there as well as directly. The error names the parameter,
+# or the caller's own `client` when there is one.
+_OPENROUTER_SDK_KEYS_WITH_A_PARAMETER = {
+    'http_referer': 'app_url',
+    'x_open_router_title': 'app_title',
+}
+
 # Keys that set the same thing as a `ChatOpenRouter` field without being a name
-# or an alias of it: `reasoning_effort` is `get_llm`'s own, and `provider` is
-# what ChatOpenRouter calls that field in the request body.
+# or an alias of it: `reasoning_effort` is `get_llm`'s own, `provider` is what
+# ChatOpenRouter calls that field in the request body, and
+# `x_open_router_categories` is the SDK's `chat.send` argument for it.
 _OPENROUTER_FIELD_BY_OTHER_KEY = {
     'reasoning_effort': 'reasoning',
     'provider': 'openrouter_provider',
+    'x_open_router_categories': 'app_categories',
 }
 
 
@@ -163,7 +174,12 @@ def get_llm(model_name: ModelNames,
     `reasoning_effort` in a nested `model_kwargs`, and for one setting given
     twice: the same key directly and in a nested `model_kwargs`, a field's name
     and its alias, or two keys for one field, such as `reasoning_effort` and
-    `reasoning`, or `provider` and `openrouter_provider`.
+    `reasoning`, `provider` and `openrouter_provider`, or `app_categories` and
+    `x_open_router_categories`.
+    The SDK's `http_referer` and `x_open_router_title` set what `app_url` and
+    `app_title` set, so they raise `ValueError` too, directly or in a nested
+    `model_kwargs`, whatever their value. With a `client` in `model_args`,
+    `app_url` and `app_title` have no effect: set the two keys on that client.
     On OpenRouter a `max_retries` of 0 or below turns retries off, unless
     `model_args` holds a `client`, whose own retry settings are kept.
     Groq takes `top_p` only in `model_kwargs`, so a `top_p` given directly is
@@ -273,6 +289,17 @@ def get_llm(model_name: ModelNames,
                     if key in ('app_url', 'app_title') and model_args[key] is None:
                         message += " To send no header, pass it an empty string: `None` keeps the default."
                     raise ValueError(message)
+            for key, parameter in _OPENROUTER_SDK_KEYS_WITH_A_PARAMETER.items():
+                if key in model_args:
+                    where = ''
+                elif key in (model_args.get('model_kwargs') or {}):
+                    where = " in its 'model_kwargs'"
+                else:
+                    continue
+                if model_args.get('client') is not None:
+                    # The parameters have no effect on the caller's client.
+                    raise ValueError(f"model_args holds '{key}'{where}: with a `client` of your own, set `{key}` on that client instead.")
+                raise ValueError(f"model_args holds '{key}'{where}: use get_llm's `{parameter}` parameter instead.")
             # Read from the class, because the fields may change between
             # langchain-openrouter versions.
             field_by_key = {}

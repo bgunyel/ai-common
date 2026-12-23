@@ -9,6 +9,7 @@ are built here and never called.
 """
 import pytest
 from langchain_openrouter import ChatOpenRouter
+from openrouter import OpenRouter
 from pydantic import Field, SecretStr, ValidationError
 
 from ai_common.enums import LlmServers, ModelNames
@@ -44,6 +45,12 @@ def test_a_key_that_is_not_a_field_goes_into_model_kwargs():
     llm = _build({'provider': {'order': ['x']}})
 
     assert llm.model_kwargs == {'provider': {'order': ['x']}}
+
+
+def test_x_open_router_categories_alone_goes_into_model_kwargs():
+    llm = _build({'x_open_router_categories': 'b'})
+
+    assert llm.model_kwargs == {'x_open_router_categories': 'b'}
 
 
 def test_fields_and_other_keys_work_together():
@@ -126,6 +133,15 @@ def test_model_kwargs_of_none_is_the_same_as_none_given():
          'openrouter_provider', 'provider'),
         ({'openrouter_provider': {'order': ['x']}, 'model_kwargs': {'provider': {'data_collection': 'deny'}}},
          'openrouter_provider', 'provider'),
+        ({'app_categories': ['a'], 'x_open_router_categories': 'b'},
+         'app_categories', 'x_open_router_categories'),
+        ({'app_categories': ['a'], 'model_kwargs': {'x_open_router_categories': 'b'}},
+         'app_categories', 'x_open_router_categories'),
+        # By the keys, not the values.
+        ({'app_categories': None, 'x_open_router_categories': 'b'},
+         'app_categories', 'x_open_router_categories'),
+        ({'app_categories': ['a'], 'x_open_router_categories': None},
+         'app_categories', 'x_open_router_categories'),
         # A field's name and its alias.
         ({'stop': ['a'], 'stop_sequences': ['b']}, 'stop', 'stop_sequences'),
         ({'timeout': 1, 'request_timeout': 2}, 'timeout', 'request_timeout'),
@@ -193,6 +209,43 @@ def test_the_refusal_of_a_none_app_header_says_how_to_send_none(key):
         f"model_args holds '{key}': use get_llm's `{key}` parameter instead. "
         "To send no header, pass it an empty string: `None` keeps the default."
     )
+
+
+# The OpenRouter SDK's `chat.send` arguments for what `app_url` and `app_title`
+# set.
+_SDK_ATTRIBUTION_KEYS = [('http_referer', 'app_url'), ('x_open_router_title', 'app_title')]
+
+
+@pytest.mark.parametrize('value', ['https://other.example', '', None])
+@pytest.mark.parametrize('key, parameter', _SDK_ATTRIBUTION_KEYS)
+def test_an_sdk_attribution_key_is_refused(key, parameter, value):
+    # Unlike `app_url` / `app_title`, `None` never meant "send no header" here,
+    # so no value gets the hint about the empty string.
+    for model_args, where in [({key: value}, ''), ({'model_kwargs': {key: value}}, " in its 'model_kwargs'")]:
+        with pytest.raises(ValueError) as error:
+            _build(model_args)
+
+        assert str(error.value) == f"model_args holds '{key}'{where}: use get_llm's `{parameter}` parameter instead."
+
+
+@pytest.mark.parametrize('key, parameter', _SDK_ATTRIBUTION_KEYS)
+def test_with_the_callers_client_the_refusal_names_that_client(key, parameter):
+    # `app_url` / `app_title` have no effect on a client of the caller's own.
+    client = OpenRouter(api_key='sk-or-test')
+
+    for model_args, where in [({key: 'x'}, ''), ({'model_kwargs': {key: 'x'}}, " in its 'model_kwargs'")]:
+        with pytest.raises(ValueError) as error:
+            _build(model_args | {'client': client})
+
+        assert str(error.value) == (
+            f"model_args holds '{key}'{where}: with a `client` of your own, set `{key}` on that client instead."
+        )
+
+
+@pytest.mark.parametrize('key, parameter', _SDK_ATTRIBUTION_KEYS)
+def test_a_client_of_none_is_the_same_as_none_given(key, parameter):
+    with pytest.raises(ValueError, match=f"use get_llm's `{parameter}` parameter instead"):
+        _build({key: 'x', 'client': None})
 
 
 def test_two_builds_from_one_dictionary_are_the_same():

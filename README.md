@@ -262,14 +262,16 @@ that directly in `model_args`.
 Setting one thing twice raises a `ValueError` too: the same key directly and in
 `model_kwargs`, a field's name and its alias (`stop` and `stop_sequences`), or
 two keys for one field (`reasoning_effort` and `reasoning`, `provider` and
-`openrouter_provider`).
+`openrouter_provider`, `app_categories` and `x_open_router_categories`).
 
 A `max_retries` of 0 or below means no retries. A positive value is not a count
 of retries: each unit allows about 150 seconds of retrying. A `client` of your
 own keeps its own retry settings, whatever `max_retries` is.
 
 The model name, the API key, `app_url` and `app_title` have their own `get_llm`
-parameters, and raise a `ValueError` in `model_args`.
+parameters, and raise a `ValueError` in `model_args`. So do `http_referer` and
+`x_open_router_title`, the OpenRouter SDK's names for what `app_url` and
+`app_title` set, directly or in `model_kwargs`, whatever their value.
 
 `app_url` / `app_title` go to `ChatOpenRouter`, which sends them as the
 `HTTP-Referer` / `X-Title` headers that OpenRouter's dashboard attributes the
@@ -277,6 +279,10 @@ spend to. Leave them out and `ChatOpenRouter` keeps its own defaults:
 `OPENROUTER_APP_URL` / `OPENROUTER_APP_TITLE` if set, otherwise
 `https://docs.langchain.com` and `LangChain`. A value passed here overrides
 those variables, and an empty string sends no header at all.
+
+With a `client` of your own in `model_args`, `app_url` and `app_title` have no
+effect. Set `http_referer` and `x_open_router_title` on that client, as in
+`OpenRouter(api_key=..., http_referer=..., x_open_router_title=...)`.
 
 ### Model-name aliasing
 

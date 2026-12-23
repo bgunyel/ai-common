@@ -197,19 +197,30 @@ def get_llm(model_name: ModelNames,
     `ValueError` for a key that one of the parameters above already sets, for
     `reasoning_effort` in a nested `model_kwargs`, and for one setting given
     twice: the same key directly and in a nested `model_kwargs`, a field's name
-    and its alias, or two keys for one field, such as `reasoning_effort` and
-    `reasoning`, `provider` and `openrouter_provider`, or `app_categories` and
-    `x_open_router_categories`.
+    and its alias, or two keys for one field. Those are `reasoning_effort` and
+    `reasoning`, `provider` and `openrouter_provider`, and four arguments of
+    the SDK's `chat.send` beside the field each one overrides:
+    `x_open_router_categories` (`app_categories`), `server_url` (`base_url` /
+    `openrouter_api_base`), `timeout_ms` (`timeout` / `request_timeout`) and
+    `retries` (`max_retries`). Each of the four alone is sent with every call.
+    `timeout` and `timeout_ms` are both in milliseconds. `retries` takes the
+    SDK's `RetryConfig`, or `None` for no retries, not a number as
+    `max_retries` does.
     The SDK's `http_referer` and `x_open_router_title` set what `app_url` and
     `app_title` set, so they raise `ValueError` too, directly or in a nested
     `model_kwargs`, whatever their value. With a `client` in `model_args`,
-    `app_url`, `app_title` and `app_categories` have no effect: set
-    `http_referer` and `x_open_router_title` on that client, and
-    `x_open_router_categories`, a comma-separated string, on it or in
-    `model_args`. That client is never changed; a `client` of `None` is the
-    same as none given.
+    `app_url`, `app_title`, `app_categories`, `base_url`, `timeout` and
+    `max_retries` have no effect. Set `http_referer` and `x_open_router_title`
+    on that client. For the other four, pass `x_open_router_categories` (a
+    comma-separated string), `server_url`, `timeout_ms` or `retries` in
+    `model_args`, or set them on that client (where `retries` is called
+    `retry_config`). One of these given with the field it replaces raises a
+    `ValueError` that says which of the two to pass.
+    That client is never changed; a `client` of `None` is the same as none
+    given.
     On OpenRouter a `max_retries` of 0 or below turns retries off, unless
-    `model_args` holds a `client`, whose own retry settings are kept.
+    `model_args` holds a `client`, whose own retry settings are kept. `retries`
+    in `model_args` overrides those settings on the model's calls.
     Groq takes `top_p` only in `model_kwargs`, so a `top_p` given directly is
     added to a nested `model_kwargs`, whose other keys are kept. `top_p` given
     in both places raises `ValueError`, even with equal values.

@@ -274,11 +274,27 @@ that directly in `model_args`.
 Setting one thing twice raises a `ValueError` too: the same key directly and in
 `model_kwargs`, a field's name and its alias (`stop` and `stop_sequences`), or
 two keys for one field (`reasoning_effort` and `reasoning`, `provider` and
-`openrouter_provider`, `app_categories` and `x_open_router_categories`).
+`openrouter_provider`, and the four pairs below).
+
+Four arguments of the OpenRouter SDK's `chat.send` set the same thing as a
+field, and win over it:
+
+| SDK key | Field it replaces |
+| --- | --- |
+| `server_url` | `base_url` / `openrouter_api_base` |
+| `timeout_ms` | `timeout` / `request_timeout` |
+| `retries` | `max_retries` |
+| `x_open_router_categories` | `app_categories` |
+
+Pass one of a pair, not both. An SDK key alone is sent with every call.
+`timeout` and `timeout_ms` are both in milliseconds. `retries` takes the SDK's
+`RetryConfig` (from `openrouter.utils`), or `None` for no retries, not a number
+as `max_retries` does.
 
 A `max_retries` of 0 or below means no retries. A positive value is not a count
 of retries: each unit allows about 150 seconds of retrying. A `client` of your
-own keeps its own retry settings, whatever `max_retries` is.
+own keeps its own retry settings, whatever `max_retries` is, though `retries`
+in `model_args` overrides them on the model's calls.
 
 The model name, the API key, `app_url` and `app_title` have their own `get_llm`
 parameters, and raise a `ValueError` in `model_args`. `http_referer` and
@@ -311,14 +327,17 @@ left out, its variable still applies. A string given as
 `OPENROUTER_X_OPEN_ROUTER_CATEGORIES` too, and `""` sends no categories header.
 `get_llm` never changes the environment.
 
-With a `client` of your own in `model_args`, `app_url`, `app_title` and
-`app_categories` have no effect. Set `http_referer` and `x_open_router_title` on
-that client, as in
+With a `client` of your own in `model_args`, `app_url`, `app_title`,
+`app_categories`, `base_url`, `timeout` and `max_retries` have no effect. Set
+`http_referer` and `x_open_router_title` on that client, as in
 `OpenRouter(api_key=..., http_referer=..., x_open_router_title=...)`. For the
-categories, set `x_open_router_categories` on that client or pass it in
-`model_args`: it is a comma-separated string, not a list as `app_categories` is.
-That client reads the three variables above itself, and `get_llm` never changes
-it. A `client` of `None` is the same as none given.
+other four, pass `x_open_router_categories`, `server_url`, `timeout_ms` or
+`retries` in `model_args`, or set them on that client (the last one as
+`retry_config`). `x_open_router_categories` is a comma-separated string, not a
+list as `app_categories` is. Given together with the field it replaces, each of
+these four raises a `ValueError` that says which of the two to pass. That client
+reads the three variables above itself, and `get_llm` never changes it. A
+`client` of `None` is the same as none given.
 
 ### Model-name aliasing
 

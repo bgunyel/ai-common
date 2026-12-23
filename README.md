@@ -288,12 +288,28 @@ spend to. Leave them out and `ChatOpenRouter` keeps its own defaults:
 `https://docs.langchain.com` and `LangChain`. A value passed here overrides
 those variables, and an empty string sends no header at all.
 
+The OpenRouter SDK reads three more variables itself, when the model is built:
+
+| Variable | What it does | Setting that cancels it |
+| --- | --- | --- |
+| `OPENROUTER_HTTP_REFERER` | replaces `HTTP-Referer` | `app_url` |
+| `OPENROUTER_X_OPEN_ROUTER_TITLE` | adds `X-OpenRouter-Title` beside `X-Title` | `app_title` |
+| `OPENROUTER_X_OPEN_ROUTER_CATEGORIES` | replaces `X-OpenRouter-Categories` | `app_categories`, in `model_args` |
+
+A given setting cancels its own variable, and only that one. An empty value
+counts as given: `app_url=""`, `app_title=""` and `app_categories: []` send no
+header for that setting, whatever the variables are, so an empty `app_title`
+sends neither `X-Title` nor `X-OpenRouter-Title`. With `None`, or the setting
+left out, its variable still applies. `get_llm` never changes the environment.
+
 With a `client` of your own in `model_args`, `app_url`, `app_title` and
 `app_categories` have no effect. Set `http_referer` and `x_open_router_title` on
 that client, as in
 `OpenRouter(api_key=..., http_referer=..., x_open_router_title=...)`. For the
 categories, set `x_open_router_categories` on that client or pass it in
 `model_args`: it is a comma-separated string, not a list as `app_categories` is.
+That client reads the three variables above itself, and `get_llm` never changes
+it. A `client` of `None` is the same as none given.
 
 ### Model-name aliasing
 

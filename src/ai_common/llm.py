@@ -153,6 +153,17 @@ def get_llm(model_name: ModelNames,
     stays: `OPENROUTER_APP_URL` / `OPENROUTER_APP_TITLE` if set, otherwise
     LangChain's own value. An empty string sends no header.
 
+    The OpenRouter SDK reads three more variables itself:
+    `OPENROUTER_HTTP_REFERER` (replaces the `HTTP-Referer` header),
+    `OPENROUTER_X_OPEN_ROUTER_TITLE` (adds `X-OpenRouter-Title` beside
+    `X-Title`) and `OPENROUTER_X_OPEN_ROUTER_CATEGORIES` (replaces
+    `X-OpenRouter-Categories`). Given `app_url`, `app_title` and
+    `app_categories` (a `model_args` key) cancel these variables, in that
+    order, each only its own. An empty value counts as given: `''` or `[]`
+    sends no header for that setting, whatever the variables are. With `None`,
+    or the setting left out, its variable still applies. The environment is
+    never changed.
+
     They are parameters rather than `model_args` keys, and the OpenRouter
     branch refuses them there. Every other branch forwards `model_args` whole
     into its constructor, so a provider-agnostic caller that put them there
@@ -182,7 +193,8 @@ def get_llm(model_name: ModelNames,
     `app_url`, `app_title` and `app_categories` have no effect: set
     `http_referer` and `x_open_router_title` on that client, and
     `x_open_router_categories`, a comma-separated string, on it or in
-    `model_args`.
+    `model_args`. That client is never changed; a `client` of `None` is the
+    same as none given.
     On OpenRouter a `max_retries` of 0 or below turns retries off, unless
     `model_args` holds a `client`, whose own retry settings are kept.
     Groq takes `top_p` only in `model_kwargs`, so a `top_p` given directly is
@@ -377,14 +389,31 @@ def get_llm(model_name: ModelNames,
                 **attribution,
                 **fields,
             )
+            # The workarounds below change the SDK client that ChatOpenRouter
+            # built. A client the caller passed keeps its own settings.
+            built_client = llm.client is not fields.get('client')
             # Workaround for https://github.com/langchain-ai/langchain/issues/42286:
             # ChatOpenRouter documents a `max_retries` of 0 as no retries, but
             # then gives its client no retry config, and the OpenRouter SDK's
-            # default retries for up to an hour. `None` turns retries off. A
-            # client the caller passed keeps its own settings. Remove this once
-            # ChatOpenRouter handles 0 itself.
-            if llm.max_retries <= 0 and llm.client is not fields.get('client'):
+            # default retries for up to an hour. `None` turns retries off.
+            # Remove this once ChatOpenRouter handles 0 itself.
+            if built_client and llm.max_retries <= 0:
                 llm.client.sdk_configuration.retry_config = None
+            # Workaround: the OpenRouter SDK itself reads
+            # `OPENROUTER_HTTP_REFERER`, `OPENROUTER_X_OPEN_ROUTER_TITLE` and
+            # `OPENROUTER_X_OPEN_ROUTER_CATEGORIES` when its client is built,
+            # and puts them on every request, where they would beat `app_url`,
+            # `app_title` and `app_categories` without an error: ChatOpenRouter
+            # sends those as defaults of the HTTP client, and it has no field
+            # for the SDK's values. The SDK sends no header for a `None`.
+            if built_client:
+                sdk_globals = llm.client.sdk_configuration.globals
+                if app_url is not None:
+                    sdk_globals.http_referer = None
+                if app_title is not None:
+                    sdk_globals.x_open_router_title = None
+                if fields.get('app_categories') is not None:
+                    sdk_globals.x_open_router_categories = None
 
         case LlmServers.VLLM:
             # client = OpenAI(base_url=f'{llm_base_url}/v1', api_key=model_params['vllm_api_key'])

@@ -171,9 +171,16 @@ llm = get_llm(
 ```
 
 Uses the Responses API (`use_responses_api=True`). `reasoning_effort` is mapped
-to a `reasoning={"effort": ..., "summary": "auto"}` block; when effort is not
-`"none"`, `temperature`/`top_p`/`logprobs` are dropped (unsupported with
-reasoning).
+to a `reasoning={"effort": ..., "summary": "auto"}` block.
+
+A reasoning setting is optional. `temperature`, `top_p` and `logprobs`
+(unsupported with reasoning) are dropped, without an error, unless the effort is
+`"none"`; a missing effort drops them too. To keep them, pass
+`reasoning_effort: "none"`, even on a model whose own default is `"none"`. With a
+`reasoning` key in `model_args`, even `reasoning: None`, `reasoning_effort` does
+not keep them: put `"effort": "none"` in the `reasoning` block and leave
+`reasoning_effort` out. A `logprobs` other than `None` that is kept makes every
+call fail with a `TypeError` before a request is sent, so leave `logprobs` out.
 
 ### Anthropic
 

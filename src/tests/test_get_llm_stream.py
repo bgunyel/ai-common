@@ -13,8 +13,7 @@ from ai_common.llm import get_llm
 _REFUSING = [
     (ModelNames.GPT_5_1, LlmServers.ANTHROPIC, {}),
     (ModelNames.GPT_OSS_120B, LlmServers.GROQ, {}),
-    # The OpenAI branch needs a reasoning setting to build at all.
-    (ModelNames.GPT_5_1, LlmServers.OPENAI, {'reasoning_effort': 'high'}),
+    (ModelNames.GPT_5_1, LlmServers.OPENAI, {}),
     (ModelNames.DEEPSEEK_V_3_2, LlmServers.OPENROUTER, {}),
 ]
 

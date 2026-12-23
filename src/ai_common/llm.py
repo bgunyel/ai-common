@@ -151,18 +151,19 @@ def get_llm(model_name: ModelNames,
     a caller can pass one definition of them without knowing the provider.
     On OpenRouter `None` means "not given", so `ChatOpenRouter`'s own default
     stays: `OPENROUTER_APP_URL` / `OPENROUTER_APP_TITLE` if set, otherwise
-    LangChain's own value. An empty string sends no header.
+    LangChain's own value. An empty string sends no header. The SDK's variables
+    below still apply to a setting that is not given.
 
     The OpenRouter SDK reads three more variables itself:
     `OPENROUTER_HTTP_REFERER` (replaces the `HTTP-Referer` header),
     `OPENROUTER_X_OPEN_ROUTER_TITLE` (adds `X-OpenRouter-Title` beside
     `X-Title`) and `OPENROUTER_X_OPEN_ROUTER_CATEGORIES` (replaces
-    `X-OpenRouter-Categories`). Given `app_url`, `app_title` and
-    `app_categories` (a `model_args` key) cancel these variables, in that
-    order, each only its own. An empty value counts as given: `''` or `[]`
-    sends no header for that setting, whatever the variables are. With `None`,
-    or the setting left out, its variable still applies. The environment is
-    never changed.
+    `X-OpenRouter-Categories`). A given `app_url`, `app_title` or
+    `app_categories` (a `model_args` key) cancels the first, second or third of
+    these variables respectively, and no other. An empty value counts as given:
+    `''` or `[]` sends no header for that setting, whatever the variables are.
+    With `None`, or the setting left out, its variable still applies. The
+    environment is never changed.
 
     They are parameters rather than `model_args` keys, and the OpenRouter
     branch refuses them there. Every other branch forwards `model_args` whole
@@ -365,7 +366,8 @@ def get_llm(model_name: ModelNames,
             # passed here overrides those variables. `None` is not forwarded:
             # ChatOpenRouter adds a header only when the field is truthy, so an
             # explicit `None` sends none instead of the default. An empty string
-            # is forwarded and suppresses the header the same way.
+            # is forwarded and suppresses the header the same way. The SDK's own
+            # variables are dealt with after the build.
             attribution = {}
             if app_url is not None:
                 attribution['app_url'] = app_url
@@ -391,13 +393,13 @@ def get_llm(model_name: ModelNames,
             )
             # The workarounds below change the SDK client that ChatOpenRouter
             # built. A client the caller passed keeps its own settings.
-            built_client = llm.client is not fields.get('client')
+            client_was_built = llm.client is not fields.get('client')
             # Workaround for https://github.com/langchain-ai/langchain/issues/42286:
             # ChatOpenRouter documents a `max_retries` of 0 as no retries, but
             # then gives its client no retry config, and the OpenRouter SDK's
             # default retries for up to an hour. `None` turns retries off.
             # Remove this once ChatOpenRouter handles 0 itself.
-            if built_client and llm.max_retries <= 0:
+            if client_was_built and llm.max_retries <= 0:
                 llm.client.sdk_configuration.retry_config = None
             # Workaround: the OpenRouter SDK itself reads
             # `OPENROUTER_HTTP_REFERER`, `OPENROUTER_X_OPEN_ROUTER_TITLE` and
@@ -405,8 +407,9 @@ def get_llm(model_name: ModelNames,
             # and puts them on every request, where they would beat `app_url`,
             # `app_title` and `app_categories` without an error: ChatOpenRouter
             # sends those as defaults of the HTTP client, and it has no field
-            # for the SDK's values. The SDK sends no header for a `None`.
-            if built_client:
+            # for the SDK's values. The SDK sends no header for a `None`. Remove
+            # this once ChatOpenRouter makes its given values win itself.
+            if client_was_built:
                 sdk_globals = llm.client.sdk_configuration.globals
                 if app_url is not None:
                     sdk_globals.http_referer = None

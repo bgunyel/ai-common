@@ -286,7 +286,8 @@ their value: they are the OpenRouter SDK's names for what `app_url` and
 spend to. Leave them out and `ChatOpenRouter` keeps its own defaults:
 `OPENROUTER_APP_URL` / `OPENROUTER_APP_TITLE` if set, otherwise
 `https://docs.langchain.com` and `LangChain`. A value passed here overrides
-those variables, and an empty string sends no header at all.
+those variables, and an empty string sends no header at all. The SDK's
+variables below still apply to a setting you leave out.
 
 The OpenRouter SDK reads three more variables itself, when the model is built:
 

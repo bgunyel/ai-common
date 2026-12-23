@@ -65,6 +65,7 @@ def server():
     with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
         server.requests = []
         server.url = f'http://127.0.0.1:{server.server_port}'
+        # The default poll interval would add half a second to each test.
         threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
         yield server
         server.shutdown()

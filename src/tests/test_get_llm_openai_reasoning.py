@@ -2,10 +2,12 @@
 
 `temperature` and `top_p` are kept only when the effort is `"none"`, so a
 missing effort drops them. A `logprobs` given directly is dropped at every
-effort, because the Responses API has no such argument. A model that is called sends its request to
-a stubbed transport. Nothing is sent to OpenAI.
+effort, because the Responses API has no such argument. A setting is dropped
+without a warning. A model that is called sends its request to a stubbed
+transport. Nothing is sent to OpenAI.
 """
 import json
+import logging
 
 import httpx
 import pytest
@@ -13,6 +15,8 @@ from pydantic import SecretStr
 
 from ai_common.enums import LlmServers, ModelNames
 from ai_common.llm import get_llm
+
+pytestmark = pytest.mark.filterwarnings('error')
 
 
 def _build(model_args):
@@ -82,7 +86,15 @@ def test_reasoning_effort_other_than_the_string_none_drops_sampling_settings(eff
     assert llm.reasoning == {'effort': effort, 'summary': 'auto'}
 
 
-def test_a_call_with_effort_none_sends_temperature_and_top_p_without_logprobs():
+@pytest.mark.parametrize('model_args', _WITHOUT_EFFORT + _EFFORT_NONE + [{'reasoning_effort': 'high'}])
+def test_a_dropped_setting_is_not_logged(model_args, caplog):
+    _build(model_args | _SAMPLING)
+
+    assert [record for record in caplog.records if record.levelno >= logging.WARNING] == []
+
+
+def _call(model_args):
+    """The requests sent by one call of the model built from `model_args`."""
     requests = []
 
     def answer(request):
@@ -100,9 +112,32 @@ def test_a_call_with_effort_none_sends_temperature_and_top_p_without_logprobs():
         })
 
     with httpx.Client(transport=httpx.MockTransport(answer)) as http_client:
-        llm = _build({'reasoning_effort': 'none', 'http_client': http_client} | _SAMPLING)
-        llm.invoke('hi')
+        _build(model_args | {'http_client': http_client}).invoke('hi')
 
-    [request] = requests
+    return requests
+
+
+def test_a_call_with_effort_none_sends_temperature_and_top_p_without_logprobs():
+    [request] = _call({'reasoning_effort': 'none'} | _SAMPLING)
+
     assert (request['temperature'], request['top_p']) == (1, 0.9)
     assert 'logprobs' not in request
+
+
+# The Responses API's own ways to ask for logprobs. Both are sent at any effort.
+_ASKS_IN_THE_REQUEST = {'top_logprobs': 2, 'include': ['reasoning.encrypted_content']}
+
+
+# `logprobs` is not turned into another setting, neither added to one that the
+# caller gave nor put where the caller gave none.
+@pytest.mark.parametrize('given', [{}, _ASKS_IN_THE_REQUEST])
+@pytest.mark.parametrize('effort', [{'reasoning_effort': 'none'}, {'reasoning_effort': 'high'}, {}])
+def test_a_logprobs_changes_nothing_in_the_request(effort, given):
+    model_args = effort | _SAMPLING | given
+    without_logprobs = {key: value for key, value in model_args.items() if key != 'logprobs'}
+
+    [request] = _call(model_args)
+    [expected] = _call(without_logprobs)
+
+    assert request == expected
+    assert {key: request[key] for key in given} == given

@@ -11,7 +11,6 @@ import pytest
 from openrouter.errors import BadRequestResponseError
 from pydantic import SecretStr
 
-import ai_common.components.query_writer as query_writer_module
 from ai_common.components import QueryWriter, WebSearchNode
 from ai_common.enums import LlmServers, ModelNames
 
@@ -71,20 +70,8 @@ def _openrouter_params(server, **attribution):
 
 
 def _query_writer_model(model_params):
-    # QueryWriter does not keep its model, so keep what its `get_llm` returns.
-    built = []
-    get_llm = query_writer_module.get_llm
-
-    def keep(*args, **kwargs):
-        built.append(get_llm(*args, **kwargs))
-        return built[-1]
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(query_writer_module, 'get_llm', keep)
-        QueryWriter(model_params=model_params, configuration_module_prefix='unused')
-
-    [llm] = built
-    return llm
+    query_writer = QueryWriter(model_params=model_params, configuration_module_prefix='unused')
+    return query_writer.base_llm
 
 
 def _web_search_node_model(model_params):

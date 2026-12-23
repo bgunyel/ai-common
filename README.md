@@ -462,6 +462,10 @@ query_writer = QueryWriter(
 result = await query_writer.generate_queries(topic="agentic RAG", number_of_queries=5)
 ```
 
+`token_usage` holds `input_tokens` and `output_tokens`, as the provider's
+response reports them. A response that reports no token usage raises a
+`ValueError`.
+
 > Note: the graph-style `run(state, config)` method is a work in progress and
 > currently raises `NotImplementedError`; use `generate_queries(...)` for now.
 

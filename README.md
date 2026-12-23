@@ -281,9 +281,12 @@ spend to. Leave them out and `ChatOpenRouter` keeps its own defaults:
 `https://docs.langchain.com` and `LangChain`. A value passed here overrides
 those variables, and an empty string sends no header at all.
 
-With a `client` of your own in `model_args`, `app_url` and `app_title` have no
-effect. Set `http_referer` and `x_open_router_title` on that client, as in
-`OpenRouter(api_key=..., http_referer=..., x_open_router_title=...)`.
+With a `client` of your own in `model_args`, `app_url`, `app_title` and
+`app_categories` have no effect. Set `http_referer` and `x_open_router_title` on
+that client, as in
+`OpenRouter(api_key=..., http_referer=..., x_open_router_title=...)`. For the
+categories, set `x_open_router_categories` on that client or pass it in
+`model_args`: it is a comma-separated string, not a list as `app_categories` is.
 
 ### Model-name aliasing
 

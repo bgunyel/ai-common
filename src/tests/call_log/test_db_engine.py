@@ -87,7 +87,7 @@ def db_url(monkeypatch):
         monkeypatch.setattr(
             engine_module,
             "registered",
-            lambda: SimpleNamespace(db_url=lambda: raw),
+            lambda: SimpleNamespace(project="a-project", db_url=lambda: raw),
         )
 
     return _set

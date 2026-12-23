@@ -506,11 +506,11 @@ def _fetchable_id():
     )
 
 
-def _awaiting_enrichment(llm_server: str):
+def _awaiting_enrichment(llm_server: str, project: str):
     """
     The rule a row is pending by, shared by :func:`pending_enrichment` and
     :func:`newest_pending` so the control is drawn from rows the working set
-    can hold. Unstamped, on the sweep's server, and either
+    can hold. Unstamped, on the sweep's server, **of this project's runs**, and either
 
     - **a body id**, ``generation_id IS NOT NULL``, as #436 specified; or
     - **a header id, and no response or a 200** (#467, #520):
@@ -568,6 +568,18 @@ def _awaiting_enrichment(llm_server: str):
     ``plan_cache_mode = force_generic_plan`` (design doc footer, 2026-12-23):
     the literal read the partial index, ``$1`` a ``Seq Scan``.
 
+    **Only this project's rows.** Several projects write to one log, and each
+    sweeps with its own OpenRouter key. What the endpoint answers for a
+    generation of another account is **not observed**. The expected answer is the
+    *Generation <id> not found* that an unknown id draws, and past the give-up
+    bound that is stamped ``ABSENT``, for good: one project's exit would have
+    written off another's records. Between keys of one account it may be found,
+    and then the term costs nothing. In
+    clause-and-effect the log had one writer and no such term. The project is the
+    run's, so an attempt whose run row never landed is no project's and is not
+    swept. The socket opens the run before it writes an attempt, so that takes a
+    write that failed between two that did not.
+
     ``generation_id IS NULL`` in the second arm is implied by the first arm
     failing, and is spelled so that each arm reads as one shape of row. The
     partial index ``ix_llm_attempt_pending_enrichment`` carries an
@@ -575,9 +587,10 @@ def _awaiting_enrichment(llm_server: str):
     index's once revision ``b7d3e1a5c942`` is applied; until then see the
     design doc's *Applied* row.
     """
-    attempt = LlmAttempt.__table__.c
+    attempt, run = LlmAttempt.__table__.c, LlmRun.__table__.c
     return (
         attempt.enriched_at.is_(None),
+        attempt.run_id.in_(select(run.run_id).where(run.project == project)),
         or_(
             attempt.generation_id.is_not(None),
             and_(
@@ -590,7 +603,7 @@ def _awaiting_enrichment(llm_server: str):
     )
 
 
-def newest_pending(llm_server: str) -> Select:
+def newest_pending(llm_server: str, *, project: str) -> Select:
     """
     The generation id of the **newest** pending attempt: the sweep's control of
     last resort (#436's review round 4, C1). When a pass's first rows fail with
@@ -623,13 +636,13 @@ def newest_pending(llm_server: str) -> Select:
     attempt = LlmAttempt.__table__.c
     return (
         select(_fetchable_id())
-        .where(*_awaiting_enrichment(llm_server))
+        .where(*_awaiting_enrichment(llm_server, project))
         .order_by(attempt.started_at.desc())
         .limit(1)
     )
 
 
-def pending_enrichment(llm_server: str, *, limit: int) -> Select:
+def pending_enrichment(llm_server: str, *, project: str, limit: int) -> Select:
     """
     The sweep's working set: attempts with a generation id and no stamp, each
     by the id it is fetched by — the body's, or the header's on a row that got
@@ -686,7 +699,7 @@ def pending_enrichment(llm_server: str, *, limit: int) -> Select:
                 "past_bound"
             ),
         )
-        .where(*_awaiting_enrichment(llm_server))
+        .where(*_awaiting_enrichment(llm_server, project))
         .where(
             or_(
                 attempt.last_enrich_attempt_at.is_(None),

@@ -69,9 +69,9 @@ A project that logs its model calls asks for the optional install:
 ```
 
 Without it everything else works, and registering the call log's settings raises
-an error that names the install. **The call log is being moved here in steps:**
-so far its settings, its tables and what writes to them. Nothing logs a model call
-yet. The tables are created with
+an error that names the install. **The call log is new here, and how to use it is
+not described yet** beyond the docstrings of `ai_common.call_log`: `settings`,
+`run` and `call` are where to start. Its tables are created with
 `uv run --env-file .env python -m ai_common.call_log.migrate upgrade head`, which
 reads `DB_URL`.
 

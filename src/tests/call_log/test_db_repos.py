@@ -124,7 +124,7 @@ def enabled_log(request, monkeypatch):
     process. Trap 5 is tested separately, on the unforced gate.
     """
     monkeypatch.setattr(
-        engine_module, "registered", lambda: SimpleNamespace(db_url=lambda: FAKE_URL)
+        engine_module, "registered", lambda: SimpleNamespace(project="a-project", db_url=lambda: FAKE_URL)
     )
     monkeypatch.setattr(engine_module, "_under_pytest", lambda: False)
     return request.param()
@@ -551,7 +551,7 @@ def test_the_pending_set_implies_the_partial_index_predicate():
     it with `text()` rather than a `timedelta`: a bind parameter would hide it,
     and a 60 s → 60 h mutation would stay green (#24 §6d).
     """
-    compiled = sql(statements.pending_enrichment("openrouter", limit=10))
+    compiled = sql(statements.pending_enrichment("openrouter", project="a-project", limit=10))
 
     assert "llm_log.llm_attempt.enriched_at IS NULL" in compiled
     assert "llm_log.llm_attempt.generation_id IS NOT NULL" in compiled
@@ -577,10 +577,13 @@ def test_the_newest_pending_row_is_one_generation_id_by_age_with_no_floor():
     no response, or with a 200 (#520), is pending, and it is asked by its
     header id.
     """
-    assert sql(statements.newest_pending("openrouter")) == (
+    assert sql(statements.newest_pending("openrouter", project="a-project")) == (
         "SELECT coalesce(llm_log.llm_attempt.generation_id, llm_log.llm_attempt.generation_id_header) "
         "AS generation_id \nFROM llm_log.llm_attempt \n"
-        "WHERE llm_log.llm_attempt.enriched_at IS NULL AND (llm_log.llm_attempt.generation_id IS NOT NULL "
+        "WHERE llm_log.llm_attempt.enriched_at IS NULL "
+        "AND llm_log.llm_attempt.run_id IN (SELECT llm_log.llm_run.run_id \nFROM llm_log.llm_run \n"
+        "WHERE llm_log.llm_run.project = %(project_1)s::VARCHAR) "
+        "AND (llm_log.llm_attempt.generation_id IS NOT NULL "
         "OR llm_log.llm_attempt.generation_id IS NULL AND llm_log.llm_attempt.generation_id_header IS NOT NULL "
         "AND (llm_log.llm_attempt.http_status IS NULL OR llm_log.llm_attempt.http_status = 200)) "
         "AND llm_log.llm_attempt.llm_server = %(llm_server_1)s::VARCHAR "
@@ -606,10 +609,13 @@ def test_the_pending_set_takes_a_header_only_row_with_no_response_or_a_200():
     body with no id (#449), so it is taken with it. A 400 whose body read
     raised has a null status and is taken in.
     """
-    compiled = sql(statements.pending_enrichment("openrouter", limit=10))
+    compiled = sql(statements.pending_enrichment("openrouter", project="a-project", limit=10))
 
     assert (
-        "WHERE llm_log.llm_attempt.enriched_at IS NULL AND (llm_log.llm_attempt.generation_id IS NOT NULL "
+        "WHERE llm_log.llm_attempt.enriched_at IS NULL "
+        "AND llm_log.llm_attempt.run_id IN (SELECT llm_log.llm_run.run_id \nFROM llm_log.llm_run \n"
+        "WHERE llm_log.llm_run.project = %(project_1)s::VARCHAR) "
+        "AND (llm_log.llm_attempt.generation_id IS NOT NULL "
         "OR llm_log.llm_attempt.generation_id IS NULL AND llm_log.llm_attempt.generation_id_header IS NOT NULL "
         "AND (llm_log.llm_attempt.http_status IS NULL OR llm_log.llm_attempt.http_status = 200)) "
         "AND llm_log.llm_attempt.llm_server = %(llm_server_1)s::VARCHAR AND "
@@ -626,7 +632,7 @@ def test_the_pending_set_is_ordered_least_recently_looked_at_first():
     sorts nulls last ascending, which would put every never-looked row behind
     every looked one; ``started_at`` breaks ties, oldest first.
     """
-    compiled = sql(statements.pending_enrichment("openrouter", limit=10))
+    compiled = sql(statements.pending_enrichment("openrouter", project="a-project", limit=10))
 
     assert (
         "ORDER BY llm_log.llm_attempt.last_enrich_attempt_at ASC NULLS FIRST, "
@@ -645,7 +651,7 @@ def test_the_pending_set_carries_the_give_up_verdict_with_the_bound_inline():
     under the label the sweep has always read. The argument order is the
     rule: a row carrying both is fetched by its body id.
     """
-    compiled = sql(statements.pending_enrichment("openrouter", limit=10))
+    compiled = sql(statements.pending_enrichment("openrouter", project="a-project", limit=10))
 
     assert compiled.startswith(
         "SELECT llm_log.llm_attempt.attempt_id, "
@@ -1492,7 +1498,7 @@ def test_a_later_read_failures_message_is_redacted(monkeypatch, caplog):
     message quotes, with a detail line after its main one.
     """
     monkeypatch.setattr(
-        engine_module, "registered", lambda: SimpleNamespace(db_url=lambda: FAKE_URL)
+        engine_module, "registered", lambda: SimpleNamespace(project="a-project", db_url=lambda: FAKE_URL)
     )
     ledger = WriteLedger()
     leak = ValueError(
@@ -1882,7 +1888,7 @@ def test_a_deadline_over_a_read_is_still_a_timeout_error_above_it(monkeypatch):
     arrived. The read it cost is counted under what reached it.
     """
     monkeypatch.setattr(
-        engine_module, "registered", lambda: SimpleNamespace(db_url=lambda: FAKE_URL)
+        engine_module, "registered", lambda: SimpleNamespace(project="a-project", db_url=lambda: FAKE_URL)
     )
     monkeypatch.setattr(engine_module, "_under_pytest", lambda: False)
 

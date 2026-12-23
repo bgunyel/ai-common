@@ -492,6 +492,10 @@ state = await web_search_node.run_async(state, config)
 # state = web_search_node.run(state, config)
 ```
 
+Each summary is the text of the model's answer, and `state.token_usage` grows by
+the counts that LangChain reads from the responses. When LangChain reads no
+token usage from one of them, `run_async()` raises a `ValueError`.
+
 Both components read runtime search settings (category, depth, days back,
 max results per query, etc.) from a `Configuration` object resolved via
 `get_config_from_runnable()` using your `configuration_module_prefix`.

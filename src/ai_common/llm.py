@@ -264,7 +264,7 @@ def get_llm(model_name: ModelNames,
                 }
 
             # A missing effort counts as not `'none'`, even where the model's own
-            # default is `'none'`. None is filled in for it.
+            # default is `'none'`. No effort is filled in.
             if (model_args.get('reasoning') or {}).get('effort') != 'none':
                 _ = model_args.pop('top_p', 'N/A')
                 _ = model_args.pop('temperature', 'N/A')

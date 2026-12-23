@@ -20,16 +20,15 @@ def _build(model_args):
     )
 
 
-@pytest.mark.parametrize(
-    'model_args',
-    [
-        {},
-        {'max_tokens': 100},
-        {'reasoning': None},
-        {'reasoning': {}},
-        {'reasoning': {'summary': 'auto'}},
-    ],
-)
+_WITHOUT_EFFORT = [
+    {},
+    {'reasoning': None},
+    {'reasoning': {}},
+    {'reasoning': {'summary': 'auto'}},
+]
+
+
+@pytest.mark.parametrize('model_args', _WITHOUT_EFFORT + [{'max_tokens': 100}])
 def test_builds_without_a_reasoning_effort(model_args):
     llm = _build(model_args)
 
@@ -43,15 +42,7 @@ def test_builds_without_a_reasoning_effort(model_args):
 _SAMPLING = {'temperature': 1, 'top_p': 0.9, 'logprobs': True}
 
 
-@pytest.mark.parametrize(
-    'model_args',
-    [
-        {},
-        {'reasoning': None},
-        {'reasoning': {}},
-        {'reasoning': {'summary': 'auto'}},
-    ],
-)
+@pytest.mark.parametrize('model_args', _WITHOUT_EFFORT)
 def test_sampling_settings_are_dropped_without_a_reasoning_effort(model_args):
     llm = _build(model_args | _SAMPLING)
 
@@ -72,7 +63,7 @@ def test_sampling_settings_are_kept_with_effort_none(model_args):
 
 
 @pytest.mark.parametrize('effort', ['high', None])
-def test_sampling_settings_are_dropped_with_another_effort(effort):
+def test_reasoning_effort_other_than_the_string_none_drops_sampling_settings(effort):
     llm = _build({'reasoning_effort': effort} | _SAMPLING)
 
     assert (llm.temperature, llm.top_p, llm.logprobs) == (None, None, None)

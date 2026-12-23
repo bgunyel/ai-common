@@ -297,14 +297,19 @@ _SDK_KEY_AND_FIELD_NAME = [
 @pytest.mark.parametrize('sdk_key, sdk_value, field_key, field_value', _SDK_KEY_AND_FIELD_NAME)
 def test_an_sdk_key_with_its_field_is_refused(sdk_key, sdk_value, field_key, field_value):
     sdk, field = {sdk_key: sdk_value}, {field_key: field_value}
-    nested = {'model_kwargs': sdk}
+    nested_sdk, nested_field = {'model_kwargs': sdk}, {'model_kwargs': field}
+    in_model_kwargs = " in its 'model_kwargs'"
 
     for model_args, first, second in [
         (sdk | field, f"'{sdk_key}'", f"'{field_key}'"),
         (field | sdk, f"'{field_key}'", f"'{sdk_key}'"),
         # The direct keys are read before the nested ones, in either order.
-        (nested | field, f"'{field_key}'", f"'{sdk_key}' in its 'model_kwargs'"),
-        (field | nested, f"'{field_key}'", f"'{sdk_key}' in its 'model_kwargs'"),
+        (nested_sdk | field, f"'{field_key}'", f"'{sdk_key}'{in_model_kwargs}"),
+        (field | nested_sdk, f"'{field_key}'", f"'{sdk_key}'{in_model_kwargs}"),
+        (sdk | nested_field, f"'{sdk_key}'", f"'{field_key}'{in_model_kwargs}"),
+        (nested_field | sdk, f"'{sdk_key}'", f"'{field_key}'{in_model_kwargs}"),
+        ({'model_kwargs': sdk | field}, f"'{sdk_key}'{in_model_kwargs}", f"'{field_key}'{in_model_kwargs}"),
+        ({'model_kwargs': field | sdk}, f"'{field_key}'{in_model_kwargs}", f"'{sdk_key}'{in_model_kwargs}"),
     ]:
         with pytest.raises(ValueError) as error:
             _build(model_args)

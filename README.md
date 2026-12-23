@@ -276,8 +276,8 @@ Setting one thing twice raises a `ValueError` too: the same key directly and in
 two keys for one field (`reasoning_effort` and `reasoning`, `provider` and
 `openrouter_provider`, and the four pairs below).
 
-Four arguments of the OpenRouter SDK's `chat.send` set the same thing as a
-field, and win over it:
+You can pass four arguments of the OpenRouter SDK's `chat.send` in place of a
+field. Each sets the same thing as its field, and wins over it:
 
 | SDK key | Field it replaces |
 | --- | --- |
@@ -286,10 +286,10 @@ field, and win over it:
 | `retries` | `max_retries` |
 | `x_open_router_categories` | `app_categories` |
 
-Pass one of a pair, not both. An SDK key alone is sent with every call.
+Pass one of a pair, not both. An SDK key alone is passed to every SDK call.
 `timeout` and `timeout_ms` are both in milliseconds. `retries` takes the SDK's
 `RetryConfig` (from `openrouter.utils`), or `None` for no retries, not a number
-as `max_retries` does.
+as `max_retries` does: any other value is not refused and turns retries off.
 
 A `max_retries` of 0 or below means no retries. A positive value is not a count
 of retries: each unit allows about 150 seconds of retrying. A `client` of your
@@ -330,12 +330,13 @@ left out, its variable still applies. A string given as
 With a `client` of your own in `model_args`, `app_url`, `app_title`,
 `app_categories`, `base_url`, `timeout` and `max_retries` have no effect. Set
 `http_referer` and `x_open_router_title` on that client, as in
-`OpenRouter(api_key=..., http_referer=..., x_open_router_title=...)`. For the
-other four, pass `x_open_router_categories`, `server_url`, `timeout_ms` or
-`retries` in `model_args`, or set them on that client (the last one as
+`OpenRouter(api_key=..., http_referer=..., x_open_router_title=...)`. In place
+of `app_categories`, `base_url`, `timeout` and `max_retries`, pass
+`x_open_router_categories`, `server_url`, `timeout_ms` and `retries` in
+`model_args`, or set them on that client (where `retries` is called
 `retry_config`). `x_open_router_categories` is a comma-separated string, not a
 list as `app_categories` is. Given together with the field it replaces, each of
-these four raises a `ValueError` that says which of the two to pass. That client
+these raises a `ValueError` that says which of the two to pass. That client
 reads the three variables above itself, and `get_llm` never changes it. A
 `client` of `None` is the same as none given.
 

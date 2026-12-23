@@ -202,20 +202,21 @@ def get_llm(model_name: ModelNames,
     the SDK's `chat.send` beside the field each one overrides:
     `x_open_router_categories` (`app_categories`), `server_url` (`base_url` /
     `openrouter_api_base`), `timeout_ms` (`timeout` / `request_timeout`) and
-    `retries` (`max_retries`). Each of the four alone is sent with every call.
-    `timeout` and `timeout_ms` are both in milliseconds. `retries` takes the
-    SDK's `RetryConfig`, or `None` for no retries, not a number as
-    `max_retries` does.
+    `retries` (`max_retries`). Each of the four alone is passed to every SDK
+    call. `timeout` and `timeout_ms` are both in milliseconds. `retries` takes
+    the SDK's `RetryConfig`, or `None` for no retries, not a number as
+    `max_retries` does: any other value is not refused and turns retries off.
     The SDK's `http_referer` and `x_open_router_title` set what `app_url` and
     `app_title` set, so they raise `ValueError` too, directly or in a nested
     `model_kwargs`, whatever their value. With a `client` in `model_args`,
     `app_url`, `app_title`, `app_categories`, `base_url`, `timeout` and
     `max_retries` have no effect. Set `http_referer` and `x_open_router_title`
-    on that client. For the other four, pass `x_open_router_categories` (a
-    comma-separated string), `server_url`, `timeout_ms` or `retries` in
-    `model_args`, or set them on that client (where `retries` is called
-    `retry_config`). One of these given with the field it replaces raises a
-    `ValueError` that says which of the two to pass.
+    on that client. In place of `app_categories`, `base_url`, `timeout` and
+    `max_retries`, pass `x_open_router_categories` (a comma-separated string),
+    `server_url`, `timeout_ms` and `retries` in `model_args`, or set them on
+    that client (where `retries` is called `retry_config`). One of these given
+    with the field it replaces raises a `ValueError` that says which of the two
+    to pass.
     That client is never changed; a `client` of `None` is the same as none
     given.
     On OpenRouter a `max_retries` of 0 or below turns retries off, unless
@@ -371,8 +372,8 @@ def get_llm(model_name: ModelNames,
                     continue
                 first_key, first_label = given[setting]
                 is_sdk_key = key in _OPENROUTER_FIELD_BY_SDK_KEY
-                one_is_sdk_key = is_sdk_key != (first_key in _OPENROUTER_FIELD_BY_SDK_KEY)
-                if one_is_sdk_key and model_args.get('client') is not None:
+                exactly_one_is_sdk_key = is_sdk_key != (first_key in _OPENROUTER_FIELD_BY_SDK_KEY)
+                if exactly_one_is_sdk_key and model_args.get('client') is not None:
                     # "Only one of them" could be read as keeping the field,
                     # which does nothing on the caller's client.
                     field_label, sdk_label = (first_label, label) if is_sdk_key else (label, first_label)

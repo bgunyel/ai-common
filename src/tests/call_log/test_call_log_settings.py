@@ -49,7 +49,9 @@ def test_the_log_takes_its_url_its_key_and_its_run_row_from_what_is_registered(m
     assert engine_module.safe_target() == "db.invalid:5432/postgres"
     assert sweep._resolve_key(None) == SECRET_KEY
     row = context_module._build_run_row()
-    assert (row.commit_sha, row.git_dirty_paths) == ("c6cf492", ["src/x.py"])
+    assert (row.project, row.commit_sha, row.git_dirty_paths) == (
+        "a-project", "c6cf492", ["src/x.py"],
+    )
 
 
 @pytest.mark.parametrize("url", ["", "  \n"])

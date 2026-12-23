@@ -609,7 +609,7 @@ def wrapper(request, monkeypatch, fake_run):
     monkeypatch.setattr(engine_module, "_under_pytest", lambda: False)
     monkeypatch.setattr(
         engine_module, "registered",
-        lambda: SimpleNamespace(db_url=lambda: "postgresql://h/d"),
+        lambda: SimpleNamespace(project="a-project", db_url=lambda: "postgresql://h/d"),
     )
     monkeypatch.setattr(call_module, "_now", lambda: WHEN)
     if flavour == "async":
@@ -1197,7 +1197,7 @@ def _gate_raises(monkeypatch):
     def unreadable():
         raise RuntimeError("settings defect")
 
-    monkeypatch.setattr(engine_module, "registered", lambda: SimpleNamespace(db_url=unreadable))
+    monkeypatch.setattr(engine_module, "registered", lambda: SimpleNamespace(project="a-project", db_url=unreadable))
 
 
 # Every step of the wrappers' set-up that can fail, in the order it runs, with
@@ -1606,7 +1606,7 @@ def gate_open(monkeypatch):
     monkeypatch.setattr(engine_module, "_under_pytest", lambda: False)
     monkeypatch.setattr(
         engine_module, "registered",
-        lambda: SimpleNamespace(db_url=lambda: "postgresql://h/d"),
+        lambda: SimpleNamespace(project="a-project", db_url=lambda: "postgresql://h/d"),
     )
 
 

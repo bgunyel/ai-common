@@ -819,15 +819,17 @@ def _build_run_row():
     """
     from ai_common.call_log.models import LlmRun
 
-    commit, dirty_paths = registered().code_version()
+    settings = registered()
+    commit, dirty_paths = settings.code_version()
     return LlmRun(
         run_id=uuid.uuid4(),
+        project=settings.project,
         entry_point=_entry_point(),
         commit_sha=commit,
         # The paths, not a boolean — departure 1. An empty list is a clean tree
-        # and `["<git unavailable>"]` reads as dirty, which is what this
-        # repository's `git_state` intends: an unverifiable tree should never
-        # look reproducible.
+        # and `["<git unavailable>"]` reads as dirty, which is what
+        # `git.git_version` intends: an unverifiable tree should never look
+        # reproducible.
         git_dirty_paths=dirty_paths,
         started_at=datetime.now(timezone.utc),
         hostname=socket.gethostname(),

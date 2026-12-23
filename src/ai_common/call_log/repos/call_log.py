@@ -451,7 +451,9 @@ class AsyncCallLog:
             return []
         try:
             async with _raising_a_swallowed_cancel() as raise_if_swallowed:
-                statement = statements.pending_enrichment(llm_server, limit=limit)
+                statement = statements.pending_enrichment(
+                    llm_server, project=engine_module.registered().project, limit=limit
+                )
                 async with engine_module.get_async_engine().connect() as conn:
                     await raise_if_swallowed()
                     result = await conn.execute(statement)
@@ -478,7 +480,9 @@ class AsyncCallLog:
             return None
         try:
             async with _raising_a_swallowed_cancel() as raise_if_swallowed:
-                statement = statements.newest_pending(llm_server)
+                statement = statements.newest_pending(
+                    llm_server, project=engine_module.registered().project
+                )
                 async with engine_module.get_async_engine().connect() as conn:
                     await raise_if_swallowed()
                     newest = (await conn.execute(statement)).scalar()
@@ -756,7 +760,9 @@ class SyncCallLog:
         if not engine_module.is_enabled():
             return []
         try:
-            statement = statements.pending_enrichment(llm_server, limit=limit)
+            statement = statements.pending_enrichment(
+                llm_server, project=engine_module.registered().project, limit=limit
+            )
             with engine_module.get_sync_engine().connect() as conn:
                 rows = [tuple(row) for row in conn.execute(statement).all()]
         except Exception as exc:
@@ -775,7 +781,9 @@ class SyncCallLog:
         if not engine_module.is_enabled():
             return None
         try:
-            statement = statements.newest_pending(llm_server)
+            statement = statements.newest_pending(
+                llm_server, project=engine_module.registered().project
+            )
             with engine_module.get_sync_engine().connect() as conn:
                 newest = conn.execute(statement).scalar()
         except Exception as exc:

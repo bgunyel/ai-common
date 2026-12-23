@@ -154,7 +154,7 @@ def rows(monkeypatch):
     monkeypatch.setattr(engine_module, "_under_pytest", lambda: False)
     monkeypatch.setattr(
         engine_module, "registered",
-        lambda: SimpleNamespace(db_url=lambda: "postgresql://h/d"),
+        lambda: SimpleNamespace(project="a-project", db_url=lambda: "postgresql://h/d"),
     )
     monkeypatch.setattr(call_log.AsyncCallLog, "record_attempt", record_async)
     monkeypatch.setattr(call_log.SyncCallLog, "record_attempt", record_sync)
@@ -1505,7 +1505,7 @@ def test_a_wrapped_call_and_its_attempts_meet_through_the_tally(rows, monkeypatc
     monkeypatch.setattr(engine_module, "_under_pytest", lambda: False)
     monkeypatch.setattr(
         engine_module, "registered",
-        lambda: SimpleNamespace(db_url=lambda: "postgresql://h/d"),
+        lambda: SimpleNamespace(project="a-project", db_url=lambda: "postgresql://h/d"),
     )
     monkeypatch.setattr(recorder, "record_call", record_call)
     transport = Transport(ok)
@@ -2039,7 +2039,7 @@ def _raise_from_the_settings(monkeypatch):
     def unreadable():
         raise RuntimeError("settings defect")
 
-    monkeypatch.setattr(engine_module, "registered", lambda: SimpleNamespace(db_url=unreadable))
+    monkeypatch.setattr(engine_module, "registered", lambda: SimpleNamespace(project="a-project", db_url=unreadable))
 
 
 @pytest.mark.parametrize("client", ["async", "sync"])
@@ -2398,7 +2398,7 @@ def settings_quoting_a_secret(rows, monkeypatch):
     # would hold for any logging at all.
     with pytest.raises(Exception, match=QUOTED_SECRET):
         settings()
-    monkeypatch.setattr(engine_module, "registered", lambda: SimpleNamespace(db_url=settings))
+    monkeypatch.setattr(engine_module, "registered", lambda: SimpleNamespace(project="a-project", db_url=settings))
 
 
 @pytest.mark.parametrize("client", ["async", "sync"])

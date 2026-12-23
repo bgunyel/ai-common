@@ -1293,6 +1293,10 @@ def where_holds(clause, row: dict) -> bool:
             # The header arm's inline status (#520). A null ``left`` is SQL's
             # unknown, read as false; text that is not an integer raises.
             return left == int(clause.right.text)
+        if clause.operator is operators.in_op and clause.left.name == "run_id":
+            # The project term: the runs a subquery finds. The fake's row holds
+            # its run's project, so the subquery's own WHERE is evaluated on it.
+            return where_holds(clause.right.element.whereclause, {"project": row["project"]})
         if (
             clause.operator is operators.lt
             and clause.left.name == "last_enrich_attempt_at"
@@ -1512,6 +1516,7 @@ HEADER_201 = uuid.UUID("aaaaaaaa-0000-4000-8000-000000000476")
 NO_ID_NO_RESPONSE = uuid.UUID("aaaaaaaa-0000-4000-8000-000000000473")
 OTHER_SERVER = uuid.UUID("aaaaaaaa-0000-4000-8000-000000000474")
 ALREADY_STAMPED = uuid.UUID("aaaaaaaa-0000-4000-8000-000000000475")
+OTHER_PROJECT = uuid.UUID("aaaaaaaa-0000-4000-8000-000000000477")
 
 
 def selected(column, row: dict):
@@ -1545,8 +1550,8 @@ class AttemptTable:
     arm's ``generation_id IS NULL``, which the first arm failing implies, so
     dropping it changes no row's verdict. A row is ``(attempt_id, body id,
     header id, http_status, past_bound)``, with an optional sixth element of
-    column overrides — ``llm_server``, ``enriched_at`` — for the rows that
-    reach the terms the five do not. The order is not evaluated —
+    column overrides — ``llm_server``, ``enriched_at``, and ``project``, which
+    is its run's — for the rows that reach the terms the five do not. The order is not evaluated —
     rows are served as given, oldest first — and neither is the floor's time,
     because every row is one no pass has looked at; that the order and the
     floor are what they are is ``test_db_repos.py``'s.
@@ -1558,6 +1563,7 @@ class AttemptTable:
                 "attempt_id": attempt_id, "generation_id": body,
                 "generation_id_header": header, "http_status": status,
                 "llm_server": "openrouter", "enriched_at": None,
+                "run_id": None, "project": "a-project",
                 "last_enrich_attempt_at": None, "past_bound": old,
                 "enrichment_outcome": None,
                 **(overrides[0] if overrides else {}),
@@ -1573,10 +1579,12 @@ class AttemptTable:
         ]
 
     def pending_enrichment(self, llm_server, *, limit):
-        return self._select(statements.pending_enrichment(llm_server, limit=limit))[:limit]
+        return self._select(statements.pending_enrichment(
+            llm_server, project="a-project", limit=limit
+        ))[:limit]
 
     def newest_pending(self, llm_server):
-        pending = self._select(statements.newest_pending(llm_server))
+        pending = self._select(statements.newest_pending(llm_server, project="a-project"))
         return pending[-1][0] if pending else None
 
     def enrich_attempts(self, writes):
@@ -1728,6 +1736,23 @@ def test_a_row_with_no_id_on_another_server_or_already_stamped_stays_out():
     assert table.newest_pending("openrouter") == "gen-header"
 
 
+def test_another_projects_row_is_neither_asked_for_nor_written_off():
+    """
+    Several projects write to one log, each with its own OpenRouter key. A key
+    that does not know a generation gets the same *not found* as for one that
+    does not exist, so an old row of another project would have been stamped
+    ``ABSENT`` by this one's sweep, for good. It is not in the working set, nor
+    can it be the control.
+    """
+    table = AttemptTable([
+        (OTHER_PROJECT, "gen-theirs", None, 200, True, {"project": "another"}),
+    ])
+
+    assert table.pending_enrichment("openrouter", limit=100) == []
+    assert table.newest_pending("openrouter") is None
+    assert table.rows[OTHER_PROJECT]["enriched_at"] is None
+
+
 # --------------------------------------------------------------------------
 # The exit budget (#468)
 # --------------------------------------------------------------------------
@@ -1735,7 +1760,7 @@ def test_a_row_with_no_id_on_another_server_or_already_stamped_stays_out():
 # What `stopped` says when the budget ends a sweep, for a budget of 30 s.
 BUDGET_SPENT = (
     "the sweep's budget of 30 s was spent; the rows it did not reach are left "
-    "for python -m src.scripts.enrichment_sweep"
+    "for a later sweep"
 )
 # An async fetch that never answers: only the budget's timeout ends it.
 STALL = "<stalls until cancelled>"
@@ -1913,8 +1938,7 @@ def test_a_budget_spent_between_rows_ends_the_sweep_and_commits_what_it_had(flav
     assert report.line() == (
         "Enrichment sweep: 1 fetched in 1 pass — 1 found, 0 absent, 0 unreachable, "
         "0 deferred; 1 writes committed. Stopped: the sweep's budget of 30 s was "
-        "spent; the rows it did not reach are left for python -m "
-        "src.scripts.enrichment_sweep."
+        "spent; the rows it did not reach are left for a later sweep."
     )
 
 
@@ -2057,7 +2081,7 @@ def test_the_sync_trade_a_fetch_that_outruns_the_budget_and_answers_is_taken():
 # What `stopped` says for a budget of 0.5 s: the tests below run in real time.
 SHORT_BUDGET_SPENT = (
     "the sweep's budget of 0.5 s was spent; the rows it did not reach are left "
-    "for python -m src.scripts.enrichment_sweep"
+    "for a later sweep"
 )
 
 

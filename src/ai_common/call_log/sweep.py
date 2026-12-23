@@ -13,10 +13,11 @@ asks for each id. A generation whose id was not captured at call time is
 unreachable by any API.
 
 **Run at every entry point's exit**, by the seam (:mod:`ai_common.call_log.run`),
-**and as a standalone command** (``python -m src.scripts.enrichment_sweep``),
-which mops up rows that were inside the lag when their process exited
-(decision 18). The working set is **global**, not per run (#23), so any exit
-sweeps any process's pending rows.
+and by an application's own command where it has one, which mops up rows that
+were inside the lag when their process exited (decision 18). The working set is
+the **project's**, not the run's (#23), so any exit sweeps the pending rows of any
+of the project's processes. It is not another project's: that one's generations
+are not this one's key to ask for (``statements._awaiting_enrichment``).
 
 **Two sweeps can fetch the same rows** (#463). A pass writes its looks only
 after all of its fetches, so the 60 s floor stops a sweep that starts after
@@ -528,7 +529,7 @@ class _Budget:
     def reason(self) -> str:
         return (
             f"the sweep's budget of {self.seconds:g} s was spent; the rows it did not "
-            f"reach are left for python -m src.scripts.enrichment_sweep"
+            f"reach are left for a later sweep"
         )
 
 

@@ -41,16 +41,14 @@ needs at the edges of a process happens here, and nowhere else (#12, #433):
   ``test_a_body_that_calls_a_model_runs_it_unlogged_when_the_storage_layer_is_broken``
   pins the pair. If the fault clears mid-run, the calls after it are logged,
   under a run this seam does not finish (#562, and the ``finally`` bullet
-  below). The warm-up is not guarded here, because it cannot
-  raise once the run is set up: the one step outside its own ``try`` that can
-  is ``is_enabled()``, which has just answered, on settings that this
-  repository's ``get_settings`` caches; the rest are a clock, arithmetic and a log line whose
-  target, ``safe_target()``, never raises. Nor is the application's logging
-  setup, which it runs before it enters (#588).
+  below). The warm-up has a guard of its own: it asks
+  the gate again, and an application whose settings are read anew each time can
+  fail on the second reading. The application's logging setup is not
+  guarded: it runs before the seam is entered (#588).
 - **Normal exit.** ``finish_run`` only if the run row was written, stamping
   ``finished_at`` and the run's ``seam_matched`` / ``seam_unmatched``; then the
-  enrichment sweep (:mod:`ai_common.call_log.sweep`, #436), one pass over the **global**
-  working set, so any process's pending rows and not only this run's, under
+  enrichment sweep (:mod:`ai_common.call_log.sweep`, #436), one pass over the **project's**
+  working set, so any of its processes' pending rows and not only this run's, under
   ``sweep.EXIT_BUDGET`` seconds of wall clock for its fetches (#468), which
   does not bound their name lookup (#518, ``ai_common.call_log.sweep``). It runs
   whatever warm-up said, for the reason the patch goes on whatever it said: an
@@ -394,7 +392,8 @@ def _report() -> None:
     the line saying so in place of counters nobody took — then the two
     forgotten-context registers' lines (#21, #435): judge calls made
     with no case set, and judge calls made under no declared outer deadline,
-    by stage. Lines of their own, because the ledger's says whether the rows
+    by stage. Only when the application's adapter observed any call: one that has
+    no such adapter would be told of judge calls it does not make. Lines of their own, because the ledger's says whether the rows
     landed and these whether they say what they claim; a reader of one must
     not take it as covering the other.
 
@@ -427,8 +426,9 @@ def _report() -> None:
         if swept.attempted or swept.reads_failed:
             logger.info(swept.report(SWEEP_LEDGER_LABEL))
     logger.info(seam_counters_line(_PASSED_BEFORE_SWEEP) if _COUNTING else SOCKET_OFF_LINE)
-    logger.info(UNATTRIBUTED.report())
-    logger.info(UNDECLARED_DEADLINES.report())
+    for register in (UNATTRIBUTED, UNDECLARED_DEADLINES):
+        if register.total():
+            logger.info(register.report())
 
 
 def _failed(what: str, exc: Exception) -> None:
@@ -627,7 +627,10 @@ async def call_log_run(*, capture_attempts: bool = True) -> AsyncIterator[bool]:
         if outermost and _set_up_run():
             from ai_common.call_log import engine as engine_module
 
-            _VERDICT = await engine_module.warm_up_async()
+            try:
+                _VERDICT = await engine_module.warm_up_async()
+            except Exception as exc:  # noqa: BLE001 — the log never raises into a run
+                _failed("warming up", exc)
             _install(_ENABLED, capture_attempts)
         yield _VERDICT
         if outermost and _ENABLED:
@@ -673,7 +676,10 @@ def call_log_run_sync(*, capture_attempts: bool = True) -> Iterator[bool]:
         if outermost and _set_up_run():
             from ai_common.call_log import engine as engine_module
 
-            _VERDICT = engine_module.warm_up_sync()
+            try:
+                _VERDICT = engine_module.warm_up_sync()
+            except Exception as exc:  # noqa: BLE001 — the log never raises into a run
+                _failed("warming up", exc)
             _install(_ENABLED, capture_attempts)
         yield _VERDICT
         if outermost and _ENABLED:

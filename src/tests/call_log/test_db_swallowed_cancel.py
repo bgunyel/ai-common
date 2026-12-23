@@ -190,7 +190,7 @@ def _clean_ledger():
 def enabled(monkeypatch):
     """The gate forced open, as ``test_db_repos``' ``enabled_log`` does it."""
     monkeypatch.setattr(
-        engine_module, "registered", lambda: SimpleNamespace(db_url=lambda: FAKE_URL)
+        engine_module, "registered", lambda: SimpleNamespace(project="a-project", db_url=lambda: FAKE_URL)
     )
     monkeypatch.setattr(engine_module, "_under_pytest", lambda: False)
 

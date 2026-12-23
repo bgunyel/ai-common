@@ -204,7 +204,7 @@ def enabled(events, monkeypatch):
     monkeypatch.setattr(engine_module, "_under_pytest", lambda: False)
     monkeypatch.setattr(
         engine_module, "registered",
-        lambda: SimpleNamespace(db_url=lambda: "postgresql://h/d"),
+        lambda: SimpleNamespace(project="a-project", db_url=lambda: "postgresql://h/d"),
     )
     monkeypatch.setattr(engine_module, "warm_up_async", warm_up_async)
     monkeypatch.setattr(engine_module, "warm_up_sync", warm_up_sync)
@@ -280,8 +280,6 @@ def test_an_enabled_run_goes_through_every_step_in_order(enabled, events, caplog
     assert [r.getMessage() for r in seam_records(caplog)] == [
         "Call log: 3 of 3 writes landed.",
         "Call log seam: 3 requests matched, 2 passed through, 3 attempt rows written.",
-        "Call log: no judge call was made, so no case was checked.",
-        "Call log: no judge call was made, so no outer deadline was checked.",
     ]
 
 
@@ -294,6 +292,43 @@ def test_the_report_states_matched_requests_that_have_no_row(enabled, caplog, fl
         "Call log seam: 5 requests matched, 0 passed through, 2 attempt rows written. "
         "3 matched requests have no attempt row."
     )
+
+
+@pytest.mark.parametrize("flavour", ["async", "sync"])
+def test_the_report_leaves_out_registers_nothing_was_observed_in(enabled, caplog, flavour):
+    """They are fed by an application's own adapter, and most applications have none."""
+    with caplog.at_level(logging.INFO, logger="ai_common.call_log.run"):
+        run_seam(flavour)
+
+    assert [r.getMessage() for r in seam_records(caplog)][-1].startswith("Call log seam: ")
+    assert "judge call" not in caplog.text
+
+
+@pytest.mark.parametrize("flavour", ["async", "sync"])
+def test_a_warm_up_that_raises_costs_one_warning_and_the_body_runs(
+    enabled, events, monkeypatch, caplog, flavour
+):
+    """
+    The warm-up asks the gate again, and an application may read its settings
+    anew each time: the second reading can fail where the first did not.
+    """
+    def broken():
+        raise RuntimeError("settings defect")
+
+    async def broken_async():
+        broken()
+
+    monkeypatch.setattr(engine_module, "warm_up_async", broken_async)
+    monkeypatch.setattr(engine_module, "warm_up_sync", broken)
+
+    with caplog.at_level(logging.WARNING, logger="ai_common.call_log.run"):
+        verdict = run_seam(flavour, lambda: events.append("body"))
+
+    assert verdict is False
+    assert events == ["body", "sweep", *DISPOSE[flavour]]
+    assert [r.getMessage() for r in seam_records(caplog)] == [
+        "Call log: warming up failed (RuntimeError: settings defect).",
+    ]
 
 
 @pytest.mark.parametrize("flavour", ["async", "sync"])
@@ -310,7 +345,7 @@ def test_the_report_states_judge_calls_that_named_no_case(enabled, caplog, flavo
     with caplog.at_level(logging.INFO, logger="ai_common.call_log.run"):
         run_seam(flavour, body)
 
-    assert [r.getMessage() for r in seam_records(caplog)][-2] == (
+    assert [r.getMessage() for r in seam_records(caplog)][-1] == (
         "Call log: 3 of 4 judge calls named no case (A2: 2, C: 1), written with a null case_id."
     )
 
@@ -393,8 +428,6 @@ def test_an_entry_point_that_measures_the_wire_gets_the_lifecycle_without_the_pa
         "Call log: nothing was written (no writes were attempted).",
         "Call log seam: the socket patch was not installed, so no request was "
         "counted and no attempt row written.",
-        "Call log: no judge call was made, so no case was checked.",
-        "Call log: no judge call was made, so no outer deadline was checked.",
     ]
 
 
@@ -421,8 +454,6 @@ def test_a_failed_install_writes_null_counters_and_says_the_socket_was_off(
         ("INFO", "Call log: nothing was written (no writes were attempted)."),
         ("INFO", "Call log seam: the socket patch was not installed, so no request was "
                  "counted and no attempt row written."),
-        ("INFO", "Call log: no judge call was made, so no case was checked."),
-        ("INFO", "Call log: no judge call was made, so no outer deadline was checked."),
     ]
 
 
@@ -494,8 +525,6 @@ def test_opting_out_after_an_earlier_install_says_the_patch_stays_on(
                     "off; it stays on and attempt rows are written."),
         ("INFO", "Call log: 2 of 2 writes landed."),
         ("INFO", "Call log seam: 2 requests matched, 1 passed through, 2 attempt rows written."),
-        ("INFO", "Call log: no judge call was made, so no case was checked."),
-        ("INFO", "Call log: no judge call was made, so no outer deadline was checked."),
     ]
 
 
@@ -549,8 +578,6 @@ def test_a_run_that_wrote_no_row_is_not_finished_but_is_swept_and_reported(
     assert [r.getMessage() for r in seam_records(caplog)] == [
         "Call log: nothing was written (no writes were attempted).",
         "Call log seam: 0 requests matched, 0 passed through, 0 attempt rows written.",
-        "Call log: no judge call was made, so no case was checked.",
-        "Call log: no judge call was made, so no outer deadline was checked.",
     ]
 
 
@@ -737,8 +764,6 @@ def test_an_exceptional_exit_is_not_finished_and_still_reports_and_disposes(
     assert [r.getMessage() for r in seam_records(caplog)] == [
         "Call log: 1 of 1 writes landed.",
         "Call log seam: 1 requests matched, 0 passed through, 1 attempt rows written.",
-        "Call log: no judge call was made, so no case was checked.",
-        "Call log: no judge call was made, so no outer deadline was checked.",
     ]
     assert not seam.entered()
 
@@ -895,7 +920,7 @@ def test_an_absent_db_url_outside_pytest_installs_nothing_and_says_so_once(
     monkeypatch.setattr(engine_module, "_under_pytest", lambda: False)
     monkeypatch.setattr(
         engine_module, "registered",
-        lambda: SimpleNamespace(db_url=lambda: "  "),
+        lambda: SimpleNamespace(project="a-project", db_url=lambda: "  "),
     )
 
     with caplog.at_level(logging.DEBUG, logger="ai_common.call_log.run"):
@@ -1115,7 +1140,7 @@ def _settings_unreadable(monkeypatch):
     def unreadable():
         raise RuntimeError("settings defect")
 
-    monkeypatch.setattr(engine_module, "registered", lambda: SimpleNamespace(db_url=unreadable))
+    monkeypatch.setattr(engine_module, "registered", lambda: SimpleNamespace(project="a-project", db_url=unreadable))
 
 
 def _raises(module, name: str):
@@ -1635,8 +1660,6 @@ def test_the_exit_sweep_prints_no_request_line_and_the_body_still_does(
         "Call log: nothing was written (no writes were attempted).",
         "Call log seam: 0 requests matched, 1 passed through, 0 attempt rows written. "
         "The exit sweep's 3 fetches passed through besides.",
-        "Call log: no judge call was made, so no case was checked.",
-        "Call log: no judge call was made, so no outer deadline was checked.",
     ]
     assert logging.getLogger("httpx").level == before
 

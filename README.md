@@ -462,6 +462,10 @@ query_writer = QueryWriter(
 result = await query_writer.generate_queries(topic="agentic RAG", number_of_queries=5)
 ```
 
+`token_usage` holds the `input_tokens` and `output_tokens` that LangChain reads
+from the provider's response. When LangChain reads no token usage from the
+response, `generate_queries()` raises a `ValueError`.
+
 > Note: the graph-style `run(state, config)` method is a work in progress and
 > currently raises `NotImplementedError`; use `generate_queries(...)` for now.
 

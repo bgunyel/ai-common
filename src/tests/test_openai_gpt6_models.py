@@ -11,17 +11,17 @@ from ai_common.price import calculate_token_cost_for_one_model
 
 
 @pytest.mark.parametrize(
-    'member, name',
+    'model, name',
     [
-        ('GPT_6_3_ASTRA', 'gpt-6.3-astra'),
-        ('GPT_6_2_SOL', 'gpt-6.2-sol'),
-        ('GPT_6_1_TERRA', 'gpt-6.1-terra'),
-        ('GPT_6_LUNA', 'gpt-6-luna'),
+        (ModelNames.GPT_6_3_ASTRA, 'gpt-6.3-astra'),
+        (ModelNames.GPT_6_2_SOL, 'gpt-6.2-sol'),
+        (ModelNames.GPT_6_1_TERRA, 'gpt-6.1-terra'),
+        (ModelNames.GPT_6_LUNA, 'gpt-6-luna'),
     ],
 )
-def test_get_llm_builds_the_model_under_its_openai_name(member, name):
+def test_get_llm_builds_the_model_under_its_openai_name(model, name):
     llm = get_llm(
-        model_name=ModelNames[member],
+        model_name=model,
         model_provider=LlmServers.OPENAI,
         api_key=SecretStr('sk-test'),
         model_args={},
@@ -33,17 +33,15 @@ def test_get_llm_builds_the_model_under_its_openai_name(member, name):
 # Two million input tokens and one million output tokens, so that swapped prices
 # give another sum.
 @pytest.mark.parametrize(
-    'member, cost',
+    'model, cost',
     [
-        ('GPT_6_3_ASTRA', 2 * 8.00 + 40.00),
-        ('GPT_6_2_SOL', 2 * 2.00 + 10.00),
-        ('GPT_6_1_TERRA', 2 * 1.00 + 5.00),
-        ('GPT_6_LUNA', 2 * 0.10 + 0.50),
+        (ModelNames.GPT_6_3_ASTRA, 2 * 8.00 + 40.00),
+        (ModelNames.GPT_6_2_SOL, 2 * 2.00 + 10.00),
+        (ModelNames.GPT_6_1_TERRA, 2 * 1.00 + 5.00),
+        (ModelNames.GPT_6_LUNA, 2 * 0.10 + 0.50),
     ],
 )
-def test_token_cost_uses_the_standard_price(member, cost):
-    model = ModelNames[member]
-
+def test_token_cost_uses_the_standard_price(model, cost):
     result = calculate_token_cost_for_one_model(
         params={'model_provider': LlmServers.OPENAI, 'model': model},
         token_usage={model: {'input_tokens': 2_000_000, 'output_tokens': 1_000_000}},

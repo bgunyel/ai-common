@@ -183,8 +183,9 @@ not keep them: put `"effort": "none"` in the `reasoning` block and leave
 call fail with a `TypeError` before a request is sent, so leave `logprobs` out.
 
 Not every model accepts the effort `"none"`. `gpt-6.3-astra` and `gpt-6.2-sol`
-do not, so `temperature` and `top_p` cannot be kept on them. `gpt-6.1-terra` and
-`gpt-6-luna` accept it.
+do not, so `temperature` and `top_p` cannot be used with them. `get_llm` does
+not check this: it builds the model, and the failure comes when the model is
+called. `gpt-6.1-terra` and `gpt-6-luna` accept `"none"`.
 
 ### Anthropic
 

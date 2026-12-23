@@ -36,9 +36,9 @@ class ModelNames(Enum): # Most used model names in alphabetical order
 
     GPT_5_1 = 'gpt-5.1'
     GPT_5_2 = 'gpt-5.2'
-    GPT_6_3_ASTRA = 'gpt-6.3-astra'
-    GPT_6_2_SOL = 'gpt-6.2-sol'
     GPT_6_1_TERRA = 'gpt-6.1-terra'
+    GPT_6_2_SOL = 'gpt-6.2-sol'
+    GPT_6_3_ASTRA = 'gpt-6.3-astra'
     GPT_6_LUNA = 'gpt-6-luna'
     GPT_OSS_120B = 'gpt-oss-120b'
     GPT_OSS_20B = 'gpt-oss-20b'

@@ -179,7 +179,8 @@ def get_llm(model_name: ModelNames,
     The SDK's `http_referer` and `x_open_router_title` set what `app_url` and
     `app_title` set, so they raise `ValueError` too, directly or in a nested
     `model_kwargs`, whatever their value. With a `client` in `model_args`,
-    `app_url` and `app_title` have no effect: set the two keys on that client.
+    `app_url` and `app_title` have no effect: set `http_referer` and
+    `x_open_router_title` on that client.
     On OpenRouter a `max_retries` of 0 or below turns retries off, unless
     `model_args` holds a `client`, whose own retry settings are kept.
     Groq takes `top_p` only in `model_kwargs`, so a `top_p` given directly is

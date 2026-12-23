@@ -269,9 +269,10 @@ of retries: each unit allows about 150 seconds of retrying. A `client` of your
 own keeps its own retry settings, whatever `max_retries` is.
 
 The model name, the API key, `app_url` and `app_title` have their own `get_llm`
-parameters, and raise a `ValueError` in `model_args`. So do `http_referer` and
-`x_open_router_title`, the OpenRouter SDK's names for what `app_url` and
-`app_title` set, directly or in `model_kwargs`, whatever their value.
+parameters, and raise a `ValueError` in `model_args`. `http_referer` and
+`x_open_router_title` raise one too, directly or in `model_kwargs`, whatever
+their value: they are the OpenRouter SDK's names for what `app_url` and
+`app_title` set.
 
 `app_url` / `app_title` go to `ChatOpenRouter`, which sends them as the
 `HTTP-Referer` / `X-Title` headers that OpenRouter's dashboard attributes the

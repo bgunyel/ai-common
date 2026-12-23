@@ -1,10 +1,11 @@
-"""`QueryWriter.generate_queries()` returns its queries and its token usage.
+"""What `QueryWriter.generate_queries()` sends, and what it returns.
 
 A local server answers in place of the provider. Nothing is sent to OpenRouter or
 to OpenAI. The message's content is a string on the first and a list of blocks on
 the second.
 """
 import asyncio
+import datetime
 import json
 import re
 import threading
@@ -88,20 +89,33 @@ class _Provider(NamedTuple):
     model_provider: LlmServers
     # Builds what the provider answers.
     response: Callable[[], dict]
+    # Reads, from a request, the messages and the answer format asked for.
+    asked: Callable[[dict], tuple[list, dict]]
 
 
 _PROVIDERS = {
-    'OpenRouter': _Provider(ModelNames.DEEPSEEK_V_3_2, LlmServers.OPENROUTER, _openrouter_response),
-    'OpenAI': _Provider(ModelNames.GPT_5_1, LlmServers.OPENAI, _openai_response),
+    'OpenRouter': _Provider(
+        ModelNames.DEEPSEEK_V_3_2,
+        LlmServers.OPENROUTER,
+        _openrouter_response,
+        lambda request: (request['messages'], request['response_format']),
+    ),
+    'OpenAI': _Provider(
+        ModelNames.GPT_5_1,
+        LlmServers.OPENAI,
+        _openai_response,
+        lambda request: (request['input'], request['text']['format']),
+    ),
 }
 
 
 @pytest.fixture
 def server():
-    """A local server that answers every request with `server.response`."""
+    """A local server that keeps each request and answers it with `server.response`."""
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
-            self.rfile.read(int(self.headers['Content-Length']))
+            request = self.rfile.read(int(self.headers['Content-Length']))
+            self.server.requests.append(json.loads(request))
             body = json.dumps(self.server.response).encode()
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
@@ -113,6 +127,7 @@ def server():
             pass
 
     with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+        server.requests = []
         server.url = f'http://127.0.0.1:{server.server_port}'
         # The default poll interval would add half a second to each test.
         threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
@@ -121,7 +136,7 @@ def server():
 
 
 def _generate(server, provider):
-    model_name, model_provider, _ = _PROVIDERS[provider]
+    model_name, model_provider, *_ = _PROVIDERS[provider]
     query_writer = QueryWriter(
         model_params={
             'model': model_name,
@@ -139,6 +154,23 @@ def _assert_queries_and_usage(result):
         'search_queries': [SearchQuery(**query) for query in _QUERIES],
         'token_usage': {'input_tokens': _INPUT_TOKENS, 'output_tokens': _OUTPUT_TOKENS},
     }
+
+
+@pytest.mark.parametrize('provider', _PROVIDERS)
+def test_asks_for_queries_on_the_topic_as_a_json_object(server, provider):
+    server.response = _PROVIDERS[provider].response()
+    # The date before and after, for a run that passes midnight.
+    before = datetime.date.today()
+    _generate(server, provider)
+    after = datetime.date.today()
+
+    [request] = server.requests
+    [message], answer_format = _PROVIDERS[provider].asked(request)
+    assert message['role'] == 'user'
+    assert 'agentic RAG' in message['content']
+    assert 'exactly 2 queries' in message['content']
+    assert any(day.isoformat() in message['content'] for day in (before, after))
+    assert answer_format == {'type': 'json_object'}
 
 
 @pytest.mark.parametrize('provider', _PROVIDERS)
@@ -165,7 +197,7 @@ def test_reasoning_before_the_text_is_left_out(server):
 
 @pytest.mark.parametrize('provider', _PROVIDERS)
 def test_a_response_without_usage_is_refused(server, provider):
-    model_name, _, response = _PROVIDERS[provider]
+    model_name, _, response, _ = _PROVIDERS[provider]
     server.response = response()
     del server.response['usage']
 

@@ -117,14 +117,24 @@ _OPENROUTER_SDK_KEYS_WITH_A_PARAMETER = {
     'x_open_router_title': 'app_title',
 }
 
+# The OpenRouter SDK's `chat.send` arguments for what a `ChatOpenRouter` field
+# sets. They reach that call through `model_kwargs` and win over the field. With
+# a `client` of the caller's own the field has no effect, and they still work.
+_OPENROUTER_FIELD_BY_SDK_KEY = {
+    'server_url': 'openrouter_api_base',
+    'timeout_ms': 'request_timeout',
+    'retries': 'max_retries',
+    'x_open_router_categories': 'app_categories',
+}
+
 # Keys that set the same thing as a `ChatOpenRouter` field without being a name
 # or an alias of it: `reasoning_effort` is `get_llm`'s own, `provider` is what
-# ChatOpenRouter calls that field in the request body, and
-# `x_open_router_categories` is the SDK's `chat.send` argument for it.
+# ChatOpenRouter calls that field in the request body, and the rest are the
+# SDK's, above.
 _OPENROUTER_FIELD_BY_OTHER_KEY = {
     'reasoning_effort': 'reasoning',
     'provider': 'openrouter_provider',
-    'x_open_router_categories': 'app_categories',
+    **_OPENROUTER_FIELD_BY_SDK_KEY,
 }
 
 
@@ -345,9 +355,18 @@ def get_llm(model_name: ModelNames,
                 *((key, f"'{key}' in its 'model_kwargs'") for key in model_kwargs),
             ]:
                 setting = setting_by_key.get(key, key)
-                if setting in given:
-                    raise ValueError(f"model_args sets one thing twice, with {given[setting]} and with {label}: pass only one of them.")
-                given[setting] = label
+                if setting not in given:
+                    given[setting] = key, label
+                    continue
+                first_key, first_label = given[setting]
+                is_sdk_key = key in _OPENROUTER_FIELD_BY_SDK_KEY
+                one_is_sdk_key = is_sdk_key != (first_key in _OPENROUTER_FIELD_BY_SDK_KEY)
+                if one_is_sdk_key and model_args.get('client') is not None:
+                    # "Only one of them" could be read as keeping the field,
+                    # which does nothing on the caller's client.
+                    field_label, sdk_label = (first_label, label) if is_sdk_key else (label, first_label)
+                    raise ValueError(f"model_args sets one thing twice, with {field_label} and with {sdk_label}: {field_label} has no effect with a `client` of your own, so pass only {sdk_label}.")
+                raise ValueError(f"model_args sets one thing twice, with {first_label} and with {label}: pass only one of them.")
             if 'reasoning_effort' in model_kwargs:
                 # It would be sent beside the reasoning block set below.
                 raise ValueError("model_args holds 'reasoning_effort' in its 'model_kwargs': pass it directly in model_args instead.")

@@ -43,6 +43,8 @@ _NESTED_AND_UNKNOWN = {'model_kwargs': {'nested_key': 1}, 'unknown_key': 2}
         (ModelNames.GPT_OSS_120B, LlmServers.OLLAMA, _NESTED_AND_UNKNOWN),
         (ModelNames.DEEPSEEK_V_3_2, LlmServers.OPENROUTER, _SAMPLING),
         (ModelNames.DEEPSEEK_V_3_2, LlmServers.OPENROUTER, _SAMPLING | _NESTED_AND_UNKNOWN),
+        (ModelNames.DEEPSEEK_V_3_2, LlmServers.OPENROUTER,
+         {'server_url': 'https://sdk.example', 'model_kwargs': {'timeout_ms': 1000}, 'retries': None}),
     ],
 )
 def test_model_args_are_equal_before_and_after(model_name, model_provider, model_args):

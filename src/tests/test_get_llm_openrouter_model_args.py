@@ -10,6 +10,7 @@ are built here and never called.
 import pytest
 from langchain_openrouter import ChatOpenRouter
 from openrouter import OpenRouter
+from openrouter.utils import RetryConfig
 from pydantic import Field, SecretStr, ValidationError
 
 from ai_common.enums import LlmServers, ModelNames
@@ -276,3 +277,129 @@ def test_two_builds_from_one_dictionary_are_the_same():
         assert llm.temperature == 0.7
         assert llm.top_p == 0.5
         assert llm.reasoning == {'effort': 'high', 'summary': 'auto'}
+
+
+# The OpenRouter SDK's `chat.send` arguments for what a ChatOpenRouter field
+# sets, each with a value and with every name of the field and a value for it.
+_SDK_KEYS_FOR_A_FIELD = [
+    ('server_url', 'https://sdk.example', ('openrouter_api_base', 'base_url'), 'https://field.example'),
+    ('timeout_ms', 2000, ('request_timeout', 'timeout'), 1000),
+    ('retries', RetryConfig(strategy='none', backoff=None, retry_connection_errors=False), ('max_retries',), 1),
+]
+
+_SDK_KEY_AND_FIELD_NAME = [
+    pytest.param(sdk_key, sdk_value, field_key, field_value, id=f'{sdk_key}-{field_key}')
+    for sdk_key, sdk_value, field_keys, field_value in _SDK_KEYS_FOR_A_FIELD
+    for field_key in field_keys
+]
+
+
+@pytest.mark.parametrize('sdk_key, sdk_value, field_key, field_value', _SDK_KEY_AND_FIELD_NAME)
+def test_an_sdk_key_with_its_field_is_refused(sdk_key, sdk_value, field_key, field_value):
+    sdk, field = {sdk_key: sdk_value}, {field_key: field_value}
+    nested = {'model_kwargs': sdk}
+
+    for model_args, first, second in [
+        (sdk | field, f"'{sdk_key}'", f"'{field_key}'"),
+        (field | sdk, f"'{field_key}'", f"'{sdk_key}'"),
+        # The direct keys are read before the nested ones, in either order.
+        (nested | field, f"'{field_key}'", f"'{sdk_key}' in its 'model_kwargs'"),
+        (field | nested, f"'{field_key}'", f"'{sdk_key}' in its 'model_kwargs'"),
+    ]:
+        with pytest.raises(ValueError) as error:
+            _build(model_args)
+
+        assert str(error.value) == f"model_args sets one thing twice, with {first} and with {second}: pass only one of them."
+
+
+# With a `client` of the caller's own, only the SDK's argument does anything, so
+# "pass only one of them" could lead to keeping the key that does nothing.
+_KEY_WITHOUT_EFFECT_AND_SDK_KEY = [
+    *_SDK_KEY_AND_FIELD_NAME,
+    pytest.param('x_open_router_categories', 'b', 'app_categories', ['a'], id='x_open_router_categories-app_categories'),
+]
+
+
+@pytest.mark.parametrize('sdk_key, sdk_value, field_key, field_value', _KEY_WITHOUT_EFFECT_AND_SDK_KEY)
+def test_with_the_callers_client_the_refusal_names_the_key_that_works(sdk_key, sdk_value, field_key, field_value):
+    client = OpenRouter(api_key='sk-or-test')
+    sdk, field = {sdk_key: sdk_value}, {field_key: field_value}
+    nested_sdk, nested_field = {'model_kwargs': sdk}, {'model_kwargs': field}
+    in_model_kwargs = " in its 'model_kwargs'"
+
+    for model_args, where_field, where_sdk in [
+        (sdk | field, '', ''),
+        (field | sdk, '', ''),
+        (nested_sdk | field, '', in_model_kwargs),
+        (field | nested_sdk, '', in_model_kwargs),
+        (sdk | nested_field, in_model_kwargs, ''),
+        (nested_field | sdk, in_model_kwargs, ''),
+        ({'model_kwargs': field | sdk}, in_model_kwargs, in_model_kwargs),
+        ({'model_kwargs': sdk | field}, in_model_kwargs, in_model_kwargs),
+    ]:
+        with pytest.raises(ValueError) as error:
+            _build(model_args | {'client': client})
+
+        assert str(error.value) == (
+            f"model_args sets one thing twice, with '{field_key}'{where_field} and with '{sdk_key}'{where_sdk}: "
+            f"'{field_key}'{where_field} has no effect with a `client` of your own, "
+            f"so pass only '{sdk_key}'{where_sdk}."
+        )
+
+
+@pytest.mark.parametrize('sdk_key, sdk_value, field_key, field_value', _KEY_WITHOUT_EFFECT_AND_SDK_KEY)
+def test_with_a_client_of_none_the_refusal_is_the_usual_one(sdk_key, sdk_value, field_key, field_value):
+    with pytest.raises(ValueError) as error:
+        _build({field_key: field_value, sdk_key: sdk_value, 'client': None})
+
+    assert str(error.value) == (
+        f"model_args sets one thing twice, with '{field_key}' and with '{sdk_key}': pass only one of them."
+    )
+
+
+@pytest.mark.parametrize('client', [None, OpenRouter(api_key='sk-or-test')], ids=['no client', 'own client'])
+@pytest.mark.parametrize('sdk_key, sdk_value, field_key, field_value', _KEY_WITHOUT_EFFECT_AND_SDK_KEY)
+def test_an_sdk_key_with_its_field_is_refused_whatever_the_values_are(sdk_key, sdk_value, field_key, field_value, client):
+    # By the keys, not the values, so also where one of them is `None`.
+    for model_args in [{sdk_key: None, field_key: field_value}, {sdk_key: sdk_value, field_key: None}]:
+        with pytest.raises(ValueError) as error:
+            _build(model_args | {'client': client})
+
+        # Which key is named first depends on whether there is a client.
+        message = str(error.value)
+        assert message.startswith('model_args sets one thing twice, with ')
+        assert f"'{sdk_key}'" in message and f"'{field_key}'" in message
+
+
+# Both keys of each of these work on a client of the caller's own, or neither
+# does, so there is no one key to name.
+@pytest.mark.parametrize(
+    'model_args, first, second',
+    [
+        ({'base_url': 'https://a', 'openrouter_api_base': 'https://b'}, "'base_url'", "'openrouter_api_base'"),
+        ({'timeout': 1, 'request_timeout': 2}, "'timeout'", "'request_timeout'"),
+        ({'reasoning_effort': 'high', 'reasoning': {'effort': 'low'}}, "'reasoning_effort'", "'reasoning'"),
+        ({'provider': {}, 'openrouter_provider': {}}, "'provider'", "'openrouter_provider'"),
+        # The same SDK key, directly and in `model_kwargs`.
+        *[
+            ({sdk_key: value, 'model_kwargs': {sdk_key: value}},
+             f"'{sdk_key}'", f"'{sdk_key}' in its 'model_kwargs'")
+            for sdk_key, value in [('server_url', 'https://a'), ('timeout_ms', 1),
+                                   ('retries', None), ('x_open_router_categories', 'a')]
+        ],
+    ],
+)
+def test_with_the_callers_client_other_double_settings_get_the_usual_refusal(model_args, first, second):
+    with pytest.raises(ValueError) as error:
+        _build(model_args | {'client': OpenRouter(api_key='sk-or-test')})
+
+    assert str(error.value) == f"model_args sets one thing twice, with {first} and with {second}: pass only one of them."
+
+
+@pytest.mark.parametrize('client', [None, OpenRouter(api_key='sk-or-test')], ids=['no client', 'own client'])
+@pytest.mark.parametrize('sdk_key, sdk_value', [(key, value) for key, value, _, _ in _SDK_KEYS_FOR_A_FIELD])
+def test_an_sdk_key_alone_goes_into_model_kwargs(sdk_key, sdk_value, client):
+    for model_args, _ in _direct_and_nested(sdk_key, sdk_value):
+        llm = _build(model_args | {'client': client})
+
+        assert llm.model_kwargs == {sdk_key: sdk_value}

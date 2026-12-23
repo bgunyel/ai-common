@@ -189,9 +189,13 @@ def get_llm(model_name: ModelNames,
     added to a nested `model_kwargs`, whose other keys are kept. `top_p` given
     in both places raises `ValueError`, even with equal values.
     On OpenAI a reasoning setting is optional. `temperature`, `top_p` and
-    `logprobs` are dropped, without an error, unless the effort is `"none"`, and
-    a missing effort counts: pass `reasoning_effort: "none"` to keep them, even
-    on a model whose own default is `"none"`.
+    `logprobs` are dropped, without an error, unless the effort is `"none"`; a
+    missing effort drops them too. To keep them, pass `reasoning_effort: "none"`,
+    even on a model whose own default is `"none"`. With a `reasoning` key in
+    `model_args`, even `reasoning: None`, `reasoning_effort` does not keep them:
+    put `"effort": "none"` in the `reasoning` block and leave `reasoning_effort`
+    out. A `logprobs` other than `None` that is kept makes every call raise a
+    `TypeError` before a request is sent, so leave `logprobs` out.
     """
     # The branches below take keys out of `model_args`, and the constructors
     # write unknown keys into the `model_kwargs` they are given.

@@ -175,8 +175,12 @@ to a `reasoning={"effort": ..., "summary": "auto"}` block.
 
 A reasoning setting is optional. `temperature`, `top_p` and `logprobs`
 (unsupported with reasoning) are dropped, without an error, unless the effort is
-`"none"`, and a missing effort counts. To keep them, pass
-`reasoning_effort: "none"`, even on a model whose own default is `"none"`.
+`"none"`; a missing effort drops them too. To keep them, pass
+`reasoning_effort: "none"`, even on a model whose own default is `"none"`. With a
+`reasoning` key in `model_args`, even `reasoning: None`, `reasoning_effort` does
+not keep them: put `"effort": "none"` in the `reasoning` block and leave
+`reasoning_effort` out. A `logprobs` other than `None` that is kept makes every
+call fail with a `TypeError` before a request is sent, so leave `logprobs` out.
 
 ### Anthropic
 

@@ -37,8 +37,8 @@ def test_builds_without_a_reasoning_effort(model_args):
     assert llm.reasoning_effort is None
 
 
-# `ChatOpenAI` removes any other `temperature` on a `gpt-5` model by itself, so
-# only 1 shows what `get_llm` drops.
+# Unless the effort is `"none"`, `ChatOpenAI` removes any other `temperature` on
+# a `gpt-5` model by itself, so only 1 shows what `get_llm` drops.
 _SAMPLING = {'temperature': 1, 'top_p': 0.9, 'logprobs': True}
 
 

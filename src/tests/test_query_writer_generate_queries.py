@@ -9,6 +9,7 @@ import json
 import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Callable, NamedTuple
 
 import pytest
 from pydantic import SecretStr
@@ -81,10 +82,16 @@ def _openai_response(with_reasoning=False):
     }
 
 
-# Each provider's model, and what it answers.
+class _Provider(NamedTuple):
+    model_name: ModelNames
+    model_provider: LlmServers
+    # Builds what the provider answers.
+    response: Callable[[], dict]
+
+
 _PROVIDERS = {
-    'OpenRouter': (ModelNames.DEEPSEEK_V_3_2, LlmServers.OPENROUTER, _openrouter_response),
-    'OpenAI': (ModelNames.GPT_5_1, LlmServers.OPENAI, _openai_response),
+    'OpenRouter': _Provider(ModelNames.DEEPSEEK_V_3_2, LlmServers.OPENROUTER, _openrouter_response),
+    'OpenAI': _Provider(ModelNames.GPT_5_1, LlmServers.OPENAI, _openai_response),
 }
 
 
@@ -135,15 +142,15 @@ def _assert_queries_and_usage(result):
 
 @pytest.mark.parametrize('provider', _PROVIDERS)
 def test_returns_the_queries_and_the_token_usage(server, provider):
-    server.response = _PROVIDERS[provider][2]()
+    server.response = _PROVIDERS[provider].response()
 
     _assert_queries_and_usage(_generate(server, provider))
 
 
 @pytest.mark.parametrize('provider', _PROVIDERS)
-def test_a_different_model_name_in_the_response(server, provider):
+def test_usage_is_read_when_the_response_names_another_model(server, provider):
     # A provider may answer with a dated name, which is not the one requested.
-    server.response = _PROVIDERS[provider][2]()
+    server.response = _PROVIDERS[provider].response()
     server.response['model'] += '-2025-11-13'
 
     _assert_queries_and_usage(_generate(server, provider))

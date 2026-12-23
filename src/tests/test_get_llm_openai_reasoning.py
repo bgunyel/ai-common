@@ -1,9 +1,13 @@
 """`get_llm` on OpenAI, with and without a reasoning effort.
 
-`temperature`, `top_p` and `logprobs` are kept only when the effort is
-`"none"`, so a missing effort drops them. The models are built here and never
-called.
+`temperature` and `top_p` are kept only when the effort is `"none"`, so a
+missing effort drops them. `logprobs` is dropped at every effort, because the
+Responses API has no such argument. A model that is called sends its request to
+a stubbed transport. Nothing is sent to OpenAI.
 """
+import json
+
+import httpx
 import pytest
 from pydantic import SecretStr
 
@@ -56,10 +60,24 @@ def test_sampling_settings_are_dropped_without_a_reasoning_effort(model_args):
         {'reasoning': {'effort': 'none'}},
     ],
 )
-def test_sampling_settings_are_kept_with_effort_none(model_args):
+def test_effort_none_keeps_temperature_and_top_p_but_not_logprobs(model_args):
     llm = _build(model_args | _SAMPLING)
 
-    assert (llm.temperature, llm.top_p, llm.logprobs) == (1, 0.9, True)
+    assert (llm.temperature, llm.top_p, llm.logprobs) == (1, 0.9, None)
+
+
+# `False` would make a call raise the same `TypeError` as `True`.
+@pytest.mark.parametrize(
+    'model_args',
+    [
+        {'reasoning_effort': 'none'},
+        {'reasoning': {'effort': 'none'}},
+    ],
+)
+def test_effort_none_drops_a_false_logprobs_too(model_args):
+    llm = _build(model_args | {'logprobs': False})
+
+    assert llm.logprobs is None
 
 
 @pytest.mark.parametrize('effort', ['high', None])
@@ -68,3 +86,29 @@ def test_reasoning_effort_other_than_the_string_none_drops_sampling_settings(eff
 
     assert (llm.temperature, llm.top_p, llm.logprobs) == (None, None, None)
     assert llm.reasoning == {'effort': effort, 'summary': 'auto'}
+
+
+def test_a_call_with_effort_none_sends_temperature_and_top_p_without_logprobs():
+    requests = []
+
+    def answer(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json={
+            'id': 'resp_1',
+            'object': 'response',
+            'created_at': 0,
+            'status': 'completed',
+            'model': 'gpt-5.1',
+            'output': [],
+            'parallel_tool_calls': True,
+            'tool_choice': 'auto',
+            'tools': [],
+        })
+
+    with httpx.Client(transport=httpx.MockTransport(answer)) as http_client:
+        llm = _build({'reasoning_effort': 'none', 'http_client': http_client} | _SAMPLING)
+        llm.invoke('hi')
+
+    [request] = requests
+    assert (request['temperature'], request['top_p']) == (1, 0.9)
+    assert 'logprobs' not in request

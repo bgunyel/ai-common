@@ -39,6 +39,11 @@ and a set of small utilities for research/RAG pipelines.
     `langchain-openai>=1.0.1`, `langchain-openrouter>=0.2.6`
   - `ollama>=0.6.0`, `openai>=2.6.0`
   - `pillow>=11.3.0`, `tavily-python>=0.7.12`, `tqdm>=4.67.1`
+- Optional, for the LLM call log (`ai_common.call_log`):
+  - `ai-common[call-log]`: `sqlalchemy[asyncio]>=2.0.44`, `asyncpg>=0.31.0`,
+    `psycopg[binary]>=3.2.12`, `httpx>=0.28.1`
+  - `ai-common[call-log-migrations]`: the same and `alembic>=1.17.1`, for
+    creating and updating its tables
 
 ## Installation
 
@@ -56,6 +61,16 @@ Or with `uv`:
 ```bash
 uv add "ai-common @ git+https://github.com/bgunyel/ai-common.git@main"
 ```
+
+A project that logs its model calls asks for the optional install:
+
+```toml
+"ai-common[call-log] @ git+https://github.com/bgunyel/ai-common.git@main",
+```
+
+Without it everything else works, and registering the call log's settings raises
+an error that names the install. **The call log is being moved here in steps:**
+so far only its settings are, and it logs nothing yet.
 
 ## Quick Start
 
@@ -546,7 +561,8 @@ ai-common/
 │   ├── web_search.py       # WebSearch
 │   ├── utils.py            # search/formatting/flow-chart utilities
 │   ├── engine.py           # Engine
-│   └── components/         # QueryWriter, WebSearchNode
+│   ├── components/         # QueryWriter, WebSearchNode
+│   └── call_log/           # the LLM call log (optional install)
 ├── src/tests/              # public-API tests
 └── scripts/                # local dev/tooling scripts (isolated dependencies)
 ```
@@ -578,7 +594,8 @@ uv run --group scripts python scripts/main_dev.py
 git clone https://github.com/bgunyel/ai-common.git
 cd ai-common
 
-# Install all dependency groups (main + test + lint + scripts)
+# Install all dependency groups (main + test + lint + scripts). `test` includes
+# the optional install, so this is everything the lock holds.
 uv sync --all-groups
 
 # Run tests

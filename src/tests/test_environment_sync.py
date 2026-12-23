@@ -25,6 +25,7 @@ neither the environment nor the lock.
 import os
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -65,3 +66,25 @@ def test_installed_packages_match_uv_lock():
         "Repair with:  uv sync --all-groups\n\n"
         f"{result.stdout}{result.stderr}"
     )
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not on PATH")
+def test_every_locked_package_is_in_the_export_the_gate_scans():
+    """
+    supply-chain-guards up to 0.1.3 scans what `uv export --all-groups` lists,
+    and that leaves out a package locked only for an extra: with the `call-log`
+    extras in no group, nine packages, both database drivers among them, were
+    locked and never scanned. The `test` group names the extras, so they are
+    in. An extra added later and named in no group is red here.
+    """
+    exported = subprocess.run(
+        ["uv", "export", "--frozen", "--no-hashes", "--no-annotate", "--no-header", "--all-groups"],
+        cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=120, check=True,
+    ).stdout
+    listed = {line.split("==")[0] for line in exported.splitlines() if "==" in line}
+    locked = {
+        package["name"]
+        for package in tomllib.loads((PROJECT_ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]
+    }
+
+    assert locked - listed == {"ai-common"}

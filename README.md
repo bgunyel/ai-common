@@ -65,7 +65,7 @@ from ai_common import get_llm, LlmServers, ModelNames, WebSearch
 
 # 1. Get a provider-agnostic LLM (returns a LangChain BaseChatModel)
 llm = get_llm(
-    model_name=ModelNames.GPT_5_1,
+    model_name=ModelNames.GPT_6_2_SOL,
     model_provider=LlmServers.OPENAI,
     api_key=SecretStr("your-openai-api-key"),
     model_args={"reasoning_effort": "high"},
@@ -163,7 +163,7 @@ well, pass `streaming: True`. Do not turn `stream: False` into
 
 ```python
 llm = get_llm(
-    model_name=ModelNames.GPT_5_1,
+    model_name=ModelNames.GPT_6_2_SOL,
     model_provider=LlmServers.OPENAI,
     api_key=SecretStr("your-api-key"),
     model_args={"reasoning_effort": "high"},
@@ -181,6 +181,10 @@ A reasoning setting is optional. `temperature`, `top_p` and `logprobs`
 not keep them: put `"effort": "none"` in the `reasoning` block and leave
 `reasoning_effort` out. A `logprobs` other than `None` that is kept makes every
 call fail with a `TypeError` before a request is sent, so leave `logprobs` out.
+
+Not every model accepts the effort `"none"`. `gpt-6.3-astra` and `gpt-6.2-sol`
+do not, so `temperature` and `top_p` cannot be kept on them. `gpt-6.1-terra` and
+`gpt-6-luna` accept it.
 
 ### Anthropic
 
@@ -366,11 +370,11 @@ price table lives in `ai_common.price.PRICE_USD_PER_MILLION_TOKENS`.
 from ai_common import calculate_token_cost, LlmServers, ModelNames
 
 llm_config = {
-    "orchestrator_model": {"model_provider": LlmServers.OPENAI, "model": ModelNames.GPT_5_1},
+    "orchestrator_model": {"model_provider": LlmServers.OPENAI, "model": ModelNames.GPT_6_2_SOL},
     "writer_model":       {"model_provider": LlmServers.GROQ,   "model": ModelNames.GPT_OSS_120B},
 }
 token_usage = {
-    ModelNames.GPT_5_1:      {"input_tokens": 12_000, "output_tokens": 3_000},
+    ModelNames.GPT_6_2_SOL:  {"input_tokens": 12_000, "output_tokens": 3_000},
     ModelNames.GPT_OSS_120B: {"input_tokens":  8_000, "output_tokens": 2_000},
 }
 
@@ -404,7 +408,7 @@ take a `model_params` dict of the shape:
 
 ```python
 model_params = {
-    "model": ModelNames.GPT_5_1,          # ModelNames enum
+    "model": ModelNames.GPT_6_2_SOL,      # ModelNames enum
     "model_provider": LlmServers.OPENAI,  # LlmServers enum
     "api_key": SecretStr("your-api-key"),
     "model_args": {"reasoning_effort": "high"},

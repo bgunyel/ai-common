@@ -24,10 +24,12 @@ PRICE_USD_PER_MILLION_TOKENS = {
         ModelNames.QWEN_3_5: {'input_tokens': 0.00, 'output_tokens': 0.00},
     },
     LlmServers.OPENAI: {
-        ModelNames.GPT_5: {'input_tokens': 1.25, 'output_tokens': 10.00},
-        ModelNames.GPT_5_MINI: {'input_tokens': 0.25, 'output_tokens': 2.00},
         ModelNames.GPT_5_1: {'input_tokens': 1.25, 'output_tokens': 10.00},
         ModelNames.GPT_5_2: {'input_tokens': 1.75, 'output_tokens': 14.00},
+        ModelNames.GPT_6_3_ASTRA: {'input_tokens': 8.00, 'output_tokens': 40.00},
+        ModelNames.GPT_6_2_SOL: {'input_tokens': 2.00, 'output_tokens': 10.00},
+        ModelNames.GPT_6_1_TERRA: {'input_tokens': 1.00, 'output_tokens': 5.00},
+        ModelNames.GPT_6_LUNA: {'input_tokens': 0.10, 'output_tokens': 0.50},
     },
     LlmServers.ANTHROPIC: {
         'claude-opus-4-latest': {'input_tokens': 15.00, 'output_tokens': 75.00},

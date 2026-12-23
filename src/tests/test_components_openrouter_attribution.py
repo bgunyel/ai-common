@@ -3,6 +3,7 @@
 The header tests read what a local server receives. Nothing is sent to
 OpenRouter or to Tavily.
 """
+import copy
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -137,6 +138,16 @@ def test_what_is_sent_for_each_way_to_give_the_values(server, component_model, a
     llm = component_model(_openrouter_params(server, **attribution))
 
     assert _sent_headers(server, llm) == expected
+
+
+def test_model_params_is_not_changed(server, component_model):
+    # One `model_params` may build both components, as in the README.
+    model_params = _openrouter_params(server, app_url='https://mine.example', app_title='mine')
+    given = copy.deepcopy(model_params)
+
+    component_model(model_params)
+
+    assert model_params == given
 
 
 @pytest.mark.parametrize(

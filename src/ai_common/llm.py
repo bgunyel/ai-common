@@ -117,14 +117,24 @@ _OPENROUTER_SDK_KEYS_WITH_A_PARAMETER = {
     'x_open_router_title': 'app_title',
 }
 
+# The OpenRouter SDK's `chat.send` arguments for what a `ChatOpenRouter` field
+# sets. They reach that call through `model_kwargs` and win over the field. With
+# a `client` of the caller's own the field has no effect, and they still work.
+_OPENROUTER_FIELD_BY_SDK_KEY = {
+    'server_url': 'openrouter_api_base',
+    'timeout_ms': 'request_timeout',
+    'retries': 'max_retries',
+    'x_open_router_categories': 'app_categories',
+}
+
 # Keys that set the same thing as a `ChatOpenRouter` field without being a name
 # or an alias of it: `reasoning_effort` is `get_llm`'s own, `provider` is what
-# ChatOpenRouter calls that field in the request body, and
-# `x_open_router_categories` is the SDK's `chat.send` argument for it.
+# ChatOpenRouter calls that field in the request body, and the rest are the
+# SDK's, above.
 _OPENROUTER_FIELD_BY_OTHER_KEY = {
     'reasoning_effort': 'reasoning',
     'provider': 'openrouter_provider',
-    'x_open_router_categories': 'app_categories',
+    **_OPENROUTER_FIELD_BY_SDK_KEY,
 }
 
 
@@ -187,19 +197,31 @@ def get_llm(model_name: ModelNames,
     `ValueError` for a key that one of the parameters above already sets, for
     `reasoning_effort` in a nested `model_kwargs`, and for one setting given
     twice: the same key directly and in a nested `model_kwargs`, a field's name
-    and its alias, or two keys for one field, such as `reasoning_effort` and
-    `reasoning`, `provider` and `openrouter_provider`, or `app_categories` and
-    `x_open_router_categories`.
+    and its alias, or two keys for one field. Those are `reasoning_effort` and
+    `reasoning`, `provider` and `openrouter_provider`, and four arguments of
+    the SDK's `chat.send` beside the field each one overrides:
+    `x_open_router_categories` (`app_categories`), `server_url` (`base_url` /
+    `openrouter_api_base`), `timeout_ms` (`timeout` / `request_timeout`) and
+    `retries` (`max_retries`). Each of the four alone is passed to every SDK
+    call. `timeout` and `timeout_ms` are both in milliseconds. `retries` takes
+    the SDK's `RetryConfig`, or `None` for no retries, not a number as
+    `max_retries` does: any other value is not refused and turns retries off.
     The SDK's `http_referer` and `x_open_router_title` set what `app_url` and
     `app_title` set, so they raise `ValueError` too, directly or in a nested
     `model_kwargs`, whatever their value. With a `client` in `model_args`,
-    `app_url`, `app_title` and `app_categories` have no effect: set
-    `http_referer` and `x_open_router_title` on that client, and
-    `x_open_router_categories`, a comma-separated string, on it or in
-    `model_args`. That client is never changed; a `client` of `None` is the
-    same as none given.
+    `app_url`, `app_title`, `app_categories`, `base_url`, `timeout` and
+    `max_retries` have no effect. Set `http_referer` and `x_open_router_title`
+    on that client. In place of `app_categories`, `base_url`, `timeout` and
+    `max_retries`, pass `x_open_router_categories` (a comma-separated string),
+    `server_url`, `timeout_ms` and `retries` in `model_args`, or set them on
+    that client (where `retries` is called `retry_config`). One of these given
+    with the field it replaces raises a `ValueError` that says which of the two
+    to pass.
+    That client is never changed; a `client` of `None` is the same as none
+    given.
     On OpenRouter a `max_retries` of 0 or below turns retries off, unless
-    `model_args` holds a `client`, whose own retry settings are kept.
+    `model_args` holds a `client`, whose own retry settings are kept. `retries`
+    in `model_args` overrides those settings on the model's calls.
     Groq takes `top_p` only in `model_kwargs`, so a `top_p` given directly is
     added to a nested `model_kwargs`, whose other keys are kept. `top_p` given
     in both places raises `ValueError`, even with equal values.
@@ -345,9 +367,18 @@ def get_llm(model_name: ModelNames,
                 *((key, f"'{key}' in its 'model_kwargs'") for key in model_kwargs),
             ]:
                 setting = setting_by_key.get(key, key)
-                if setting in given:
-                    raise ValueError(f"model_args sets one thing twice, with {given[setting]} and with {label}: pass only one of them.")
-                given[setting] = label
+                if setting not in given:
+                    given[setting] = key, label
+                    continue
+                first_key, first_label = given[setting]
+                is_sdk_key = key in _OPENROUTER_FIELD_BY_SDK_KEY
+                exactly_one_is_sdk_key = is_sdk_key != (first_key in _OPENROUTER_FIELD_BY_SDK_KEY)
+                if exactly_one_is_sdk_key and model_args.get('client') is not None:
+                    # "Only one of them" could be read as keeping the field,
+                    # which does nothing on the caller's client.
+                    field_label, sdk_label = (first_label, label) if is_sdk_key else (label, first_label)
+                    raise ValueError(f"model_args sets one thing twice, with {field_label} and with {sdk_label}: {field_label} has no effect with a `client` of your own, so pass only {sdk_label}.")
+                raise ValueError(f"model_args sets one thing twice, with {first_label} and with {label}: pass only one of them.")
             if 'reasoning_effort' in model_kwargs:
                 # It would be sent beside the reasoning block set below.
                 raise ValueError("model_args holds 'reasoning_effort' in its 'model_kwargs': pass it directly in model_args instead.")

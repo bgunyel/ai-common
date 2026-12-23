@@ -61,7 +61,8 @@ def sql(statement) -> str:
 
 def a_run(**overrides) -> LlmRun:
     fields = dict(
-        run_id=RUN_ID, entry_point="probe_a2_stability.py", commit_sha="c6cf492",
+        run_id=RUN_ID, project="a-project", entry_point="probe_a2_stability.py",
+        commit_sha="c6cf492",
         git_dirty_paths=["docs/todo.md"], started_at=WHEN, hostname="workstation",
     )
     return LlmRun(**{**fields, **overrides})
@@ -267,14 +268,14 @@ def test_a_run_insert_does_nothing_when_the_run_is_already_open():
     """
     compiled = sql(statements.insert_run(a_run()))
 
-    assert "INSERT INTO llm_run" in compiled
+    assert "INSERT INTO llm_log.llm_run" in compiled
     assert "ON CONFLICT (run_id) DO NOTHING" in compiled
 
 
 def test_finishing_a_run_carries_updated_at():
     compiled = sql(statements.finish_run(RUN_ID, WHEN, seam_matched=3, seam_unmatched=1))
 
-    assert "UPDATE llm_run SET" in compiled
+    assert "UPDATE llm_log.llm_run SET" in compiled
     assert "updated_at=now()" in compiled
 
 
@@ -319,7 +320,7 @@ def test_a_run_whose_counters_were_never_taken_writes_them_as_null():
 def test_enriching_an_attempt_carries_updated_at():
     compiled = sql(statements.enrich_attempt(ATTEMPT_ID, outcome=EnrichmentOutcome.ABSENT))
 
-    assert "UPDATE llm_attempt SET" in compiled
+    assert "UPDATE llm_log.llm_attempt SET" in compiled
     assert "updated_at=now()" in compiled
 
 
@@ -371,7 +372,7 @@ def test_a_stamp_reads_the_database_clock_and_counts_the_look():
 
     assert "enriched_at=now()" in compiled
     assert "last_enrich_attempt_at=now()" in compiled
-    assert "enrich_attempts=(llm_attempt.enrich_attempts + " in compiled
+    assert "enrich_attempts=(llm_log.llm_attempt.enrich_attempts + " in compiled
 
 
 def test_a_stamp_writes_the_outcome_value_not_its_name():
@@ -395,8 +396,8 @@ def test_an_unreachable_stamp_never_overwrites_an_earlier_stamp():
     compiled = sql(statements.enrich_attempt(ATTEMPT_ID, outcome=EnrichmentOutcome.UNREACHABLE))
 
     assert compiled.endswith(
-        "WHERE llm_attempt.attempt_id = %(attempt_id_1)s::UUID "
-        "AND llm_attempt.enriched_at IS NULL"
+        "WHERE llm_log.llm_attempt.attempt_id = %(attempt_id_1)s::UUID "
+        "AND llm_log.llm_attempt.enriched_at IS NULL"
     )
 
 
@@ -423,9 +424,9 @@ def test_an_answer_stamp_overwrites_only_an_unreachable_one(kwargs):
 
     assert "enriched_at=now()" in str(compiled).split(" SET ", 1)[1].split(" WHERE ", 1)[0]
     assert str(compiled).endswith(
-        "WHERE llm_attempt.attempt_id = %(attempt_id_1)s::UUID "
-        "AND (llm_attempt.enriched_at IS NULL "
-        "OR llm_attempt.enrichment_outcome = %(enrichment_outcome_1)s::VARCHAR)"
+        "WHERE llm_log.llm_attempt.attempt_id = %(attempt_id_1)s::UUID "
+        "AND (llm_log.llm_attempt.enriched_at IS NULL "
+        "OR llm_log.llm_attempt.enrichment_outcome = %(enrichment_outcome_1)s::VARCHAR)"
     )
     assert compiled.params["enrichment_outcome_1"] == "UNREACHABLE"
 
@@ -479,11 +480,11 @@ def test_a_deferral_counts_the_look_and_stamps_nothing():
     compiled = sql(statements.defer_enrichment(ATTEMPT_ID))
 
     assert compiled == (
-        "UPDATE llm_attempt SET "
-        "enrich_attempts=(llm_attempt.enrich_attempts + %(enrich_attempts_1)s::INTEGER), "
+        "UPDATE llm_log.llm_attempt SET "
+        "enrich_attempts=(llm_log.llm_attempt.enrich_attempts + %(enrich_attempts_1)s::INTEGER), "
         "last_enrich_attempt_at=now(), updated_at=now() "
-        "WHERE llm_attempt.attempt_id = %(attempt_id_1)s::UUID "
-        "AND llm_attempt.enriched_at IS NULL"
+        "WHERE llm_log.llm_attempt.attempt_id = %(attempt_id_1)s::UUID "
+        "AND llm_log.llm_attempt.enriched_at IS NULL"
     )
 
 
@@ -496,7 +497,7 @@ def test_a_deferral_adds_one_look():
 @pytest.mark.parametrize(
     "write, expected",
     [
-        (statements.EnrichmentWrite(ATTEMPT_ID, None), "UPDATE llm_attempt SET enrich_attempts="),
+        (statements.EnrichmentWrite(ATTEMPT_ID, None), "UPDATE llm_log.llm_attempt SET enrich_attempts="),
         (statements.EnrichmentWrite(ATTEMPT_ID, EnrichmentOutcome.ABSENT), "enriched_at=now()"),
     ],
     ids=["defer", "stamp"],
@@ -533,7 +534,7 @@ def test_an_absent_finding_is_bound_as_sql_null_not_json_null(column):
 def test_the_call_insert_writes_the_metadata_column_by_its_database_name():
     compiled = sql(statements.insert_call(a_call(call_metadata={"panelist": 3})))
 
-    assert "INSERT INTO llm_call" in compiled
+    assert "INSERT INTO llm_log.llm_call" in compiled
     assert "metadata" in compiled
     assert "call_metadata" not in compiled
 
@@ -552,14 +553,14 @@ def test_the_pending_set_implies_the_partial_index_predicate():
     """
     compiled = sql(statements.pending_enrichment("openrouter", limit=10))
 
-    assert "llm_attempt.enriched_at IS NULL" in compiled
-    assert "llm_attempt.generation_id IS NOT NULL" in compiled
-    assert "llm_attempt.llm_server = " in compiled
-    assert "llm_attempt.last_enrich_attempt_at IS NULL" in compiled
+    assert "llm_log.llm_attempt.enriched_at IS NULL" in compiled
+    assert "llm_log.llm_attempt.generation_id IS NOT NULL" in compiled
+    assert "llm_log.llm_attempt.llm_server = " in compiled
+    assert "llm_log.llm_attempt.last_enrich_attempt_at IS NULL" in compiled
     assert "now() - interval '60 seconds'" in compiled
     assert (
-        "(llm_attempt.last_enrich_attempt_at IS NULL OR "
-        "llm_attempt.last_enrich_attempt_at < now() - interval '60 seconds')"
+        "(llm_log.llm_attempt.last_enrich_attempt_at IS NULL OR "
+        "llm_log.llm_attempt.last_enrich_attempt_at < now() - interval '60 seconds')"
     ) in compiled
     assert "LIMIT" in compiled
 
@@ -577,13 +578,13 @@ def test_the_newest_pending_row_is_one_generation_id_by_age_with_no_floor():
     header id.
     """
     assert sql(statements.newest_pending("openrouter")) == (
-        "SELECT coalesce(llm_attempt.generation_id, llm_attempt.generation_id_header) "
-        "AS generation_id \nFROM llm_attempt \n"
-        "WHERE llm_attempt.enriched_at IS NULL AND (llm_attempt.generation_id IS NOT NULL "
-        "OR llm_attempt.generation_id IS NULL AND llm_attempt.generation_id_header IS NOT NULL "
-        "AND (llm_attempt.http_status IS NULL OR llm_attempt.http_status = 200)) "
-        "AND llm_attempt.llm_server = %(llm_server_1)s::VARCHAR "
-        "ORDER BY llm_attempt.started_at DESC \n LIMIT %(param_1)s::INTEGER"
+        "SELECT coalesce(llm_log.llm_attempt.generation_id, llm_log.llm_attempt.generation_id_header) "
+        "AS generation_id \nFROM llm_log.llm_attempt \n"
+        "WHERE llm_log.llm_attempt.enriched_at IS NULL AND (llm_log.llm_attempt.generation_id IS NOT NULL "
+        "OR llm_log.llm_attempt.generation_id IS NULL AND llm_log.llm_attempt.generation_id_header IS NOT NULL "
+        "AND (llm_log.llm_attempt.http_status IS NULL OR llm_log.llm_attempt.http_status = 200)) "
+        "AND llm_log.llm_attempt.llm_server = %(llm_server_1)s::VARCHAR "
+        "ORDER BY llm_log.llm_attempt.started_at DESC \n LIMIT %(param_1)s::INTEGER"
     )
 
 
@@ -608,11 +609,11 @@ def test_the_pending_set_takes_a_header_only_row_with_no_response_or_a_200():
     compiled = sql(statements.pending_enrichment("openrouter", limit=10))
 
     assert (
-        "WHERE llm_attempt.enriched_at IS NULL AND (llm_attempt.generation_id IS NOT NULL "
-        "OR llm_attempt.generation_id IS NULL AND llm_attempt.generation_id_header IS NOT NULL "
-        "AND (llm_attempt.http_status IS NULL OR llm_attempt.http_status = 200)) "
-        "AND llm_attempt.llm_server = %(llm_server_1)s::VARCHAR AND "
-        "(llm_attempt.last_enrich_attempt_at IS NULL OR "
+        "WHERE llm_log.llm_attempt.enriched_at IS NULL AND (llm_log.llm_attempt.generation_id IS NOT NULL "
+        "OR llm_log.llm_attempt.generation_id IS NULL AND llm_log.llm_attempt.generation_id_header IS NOT NULL "
+        "AND (llm_log.llm_attempt.http_status IS NULL OR llm_log.llm_attempt.http_status = 200)) "
+        "AND llm_log.llm_attempt.llm_server = %(llm_server_1)s::VARCHAR AND "
+        "(llm_log.llm_attempt.last_enrich_attempt_at IS NULL OR "
     ) in compiled
 
 
@@ -628,8 +629,8 @@ def test_the_pending_set_is_ordered_least_recently_looked_at_first():
     compiled = sql(statements.pending_enrichment("openrouter", limit=10))
 
     assert (
-        "ORDER BY llm_attempt.last_enrich_attempt_at ASC NULLS FIRST, "
-        "llm_attempt.started_at \n LIMIT"
+        "ORDER BY llm_log.llm_attempt.last_enrich_attempt_at ASC NULLS FIRST, "
+        "llm_log.llm_attempt.started_at \n LIMIT"
     ) in compiled
 
 
@@ -647,11 +648,11 @@ def test_the_pending_set_carries_the_give_up_verdict_with_the_bound_inline():
     compiled = sql(statements.pending_enrichment("openrouter", limit=10))
 
     assert compiled.startswith(
-        "SELECT llm_attempt.attempt_id, "
-        "coalesce(llm_attempt.generation_id, llm_attempt.generation_id_header) "
+        "SELECT llm_log.llm_attempt.attempt_id, "
+        "coalesce(llm_log.llm_attempt.generation_id, llm_log.llm_attempt.generation_id_header) "
         "AS generation_id, "
-        "llm_attempt.started_at < now() - interval '24 hours' AS past_bound \n"
-        "FROM llm_attempt"
+        "llm_log.llm_attempt.started_at < now() - interval '24 hours' AS past_bound \n"
+        "FROM llm_log.llm_attempt"
     )
 
 
@@ -684,7 +685,7 @@ def test_an_attempt_without_a_run_id_is_refused_before_the_database_sees_it():
 def test_a_complete_attempt_names_every_column_the_schema_requires():
     """Read as the insert's column list, not as substrings: `seq` is in `request_seconds`."""
     compiled = sql(statements.insert_attempt(an_attempt()))
-    columns = compiled.split("INSERT INTO llm_attempt (", 1)[1].split(")", 1)[0].split(", ")
+    columns = compiled.split("INSERT INTO llm_log.llm_attempt (", 1)[1].split(")", 1)[0].split(", ")
 
     assert columns == [
         "attempt_id", "call_id", "run_id", "seq", "llm_server", "started_at",
@@ -699,7 +700,7 @@ def test_an_attempt_without_a_call_id_is_allowed():
     """
     compiled = sql(statements.insert_attempt(an_attempt(call_id=None)))
 
-    assert "INSERT INTO llm_attempt" in compiled
+    assert "INSERT INTO llm_log.llm_attempt" in compiled
 
 
 # --------------------------------------------------------------------------
@@ -927,15 +928,15 @@ PASS = [
     ),
 ]
 STAMP = (
-    "UPDATE llm_attempt SET routing_chain=%(routing_chain)s::JSONB, latency=%(latency)s, "
+    "UPDATE llm_log.llm_attempt SET routing_chain=%(routing_chain)s::JSONB, latency=%(latency)s, "
     "generation_record=%(generation_record)s::JSONB, enriched_at=now(), "
     "enrichment_outcome=%(enrichment_outcome)s::VARCHAR, "
-    "enrich_attempts=(llm_attempt.enrich_attempts + %(enrich_attempts_1)s::INTEGER), "
+    "enrich_attempts=(llm_log.llm_attempt.enrich_attempts + %(enrich_attempts_1)s::INTEGER), "
     "last_enrich_attempt_at=now(), updated_at=now()"
 )
 DEFER = (
-    "UPDATE llm_attempt SET "
-    "enrich_attempts=(llm_attempt.enrich_attempts + %(enrich_attempts_1)s::INTEGER), "
+    "UPDATE llm_log.llm_attempt SET "
+    "enrich_attempts=(llm_log.llm_attempt.enrich_attempts + %(enrich_attempts_1)s::INTEGER), "
     "last_enrich_attempt_at=now(), updated_at=now()"
 )
 

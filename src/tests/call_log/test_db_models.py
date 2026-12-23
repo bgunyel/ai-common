@@ -82,9 +82,18 @@ def test_the_tables_are_named_as_the_design_names_them():
     assert LlmAttempt.__tablename__ == "llm_attempt"
 
 
+def test_every_table_is_named_in_the_logs_own_schema():
+    """In the statement, so that it holds behind a pooler that drops a `search_path`."""
+    assert {table.fullname for table in Base.metadata.sorted_tables} == {
+        "llm_log.llm_run", "llm_log.llm_call", "llm_log.llm_attempt",
+    }
+    assert "REFERENCES llm_log.llm_run (run_id)" in ddl(LlmCall)
+
+
 def test_llm_run_holds_one_row_per_process():
     assert set(LlmRun.__table__.columns.keys()) == {
         "run_id",
+        "project",
         "entry_point",
         "commit_sha",
         "git_dirty_paths",
@@ -425,6 +434,7 @@ def test_every_reported_metric_may_be_null(model, name):
     "model,name",
     [
         (LlmRun, "entry_point"),
+        (LlmRun, "project"),
         (LlmRun, "commit_sha"),
         (LlmRun, "git_dirty_paths"),
         (LlmRun, "started_at"),
@@ -591,7 +601,7 @@ def test_every_jsonb_column_binds_none_as_sql_null(key):
     stored as `null`.
     """
     table, name = key
-    assert Base.metadata.tables[table].columns[name].type.none_as_null is True
+    assert Base.metadata.tables[f"llm_log.{table}"].columns[name].type.none_as_null is True
 
 
 @pytest.mark.parametrize(
@@ -690,7 +700,7 @@ def test_every_primary_key_generates_its_own_uuid(model, name):
 def test_a_call_belongs_to_a_run_and_the_database_enforces_it():
     fks = list(column(LlmCall, "run_id").foreign_keys)
     assert len(fks) == 1
-    assert fks[0].target_fullname == "llm_run.run_id"
+    assert fks[0].target_fullname == "llm_log.llm_run.run_id"
 
 
 def test_an_attempt_references_its_call_without_a_foreign_key():
@@ -768,7 +778,7 @@ def test_the_enrichment_sweep_has_a_partial_index_its_query_implies():
     # docstring says the index must not carry (#428, review round 1, G3).
     statement = str(CreateIndex(index).compile(dialect=DIALECT))
     assert statement == (
-        "CREATE INDEX ix_llm_attempt_pending_enrichment ON llm_attempt "
+        "CREATE INDEX ix_llm_attempt_pending_enrichment ON llm_log.llm_attempt "
         "(llm_server) WHERE enriched_at IS NULL AND (generation_id IS NOT NULL "
         "OR (generation_id IS NULL AND generation_id_header IS NOT NULL "
         "AND (http_status IS NULL OR http_status = 200)))"

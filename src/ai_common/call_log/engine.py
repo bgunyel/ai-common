@@ -613,7 +613,7 @@ def redact(message: object) -> str:
             text_out = _withhold_from_text(rendered, secrets)
     except Exception:  # noqa: BLE001 — a failure path's helper; see above
         text_out = _keep_main_line(rendered, secrets)
-    return _strip_secrets(text_out, secrets)
+    return _stripped(text_out, secrets)
 
 
 def _secrets(raw: str, url: URL) -> list[_Secret]:
@@ -672,7 +672,7 @@ def _secret_spans(text_in: str, secrets: list[_Secret]) -> list[tuple[int, int, 
     ]
 
 
-def _strip_secrets(text_in: str, secrets: list[_Secret]) -> str:
+def _stripped(text_in: str, secrets: list[_Secret]) -> str:
     """
     ``text_in`` with each secret replaced by its stand-in.
 

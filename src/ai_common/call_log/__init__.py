@@ -11,5 +11,7 @@ its reasons are written beside its code with that repository's issue numbers. So
 **in this package a bare ``#491`` is an issue of clause-and-effect**, and one of
 this repository is written ``ai-common#80``.
 
+The design is that repository's ``docs/design/llm-call-log.md``.
+
 This file exports nothing. Import by module path.
 """

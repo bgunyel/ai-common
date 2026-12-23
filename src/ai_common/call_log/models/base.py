@@ -18,15 +18,29 @@ from datetime import datetime
 from sqlalchemy import DateTime, MetaData, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-# The convention SQLAlchemy documents for Alembic. `column_0_label` on indexes
-# rather than `column_0_name` so a multi-column index is still distinguishable.
+# The convention SQLAlchemy documents for Alembic, but for the index: its
+# `column_0_label` spells the schema into the name, which Postgres does not need,
+# since an index lives in its table's schema.
 NAMING_CONVENTION = {
-    "ix": "ix_%(column_0_label)s",
+    "ix": "ix_%(table_name)s_%(column_0_name)s",
     "uq": "uq_%(table_name)s_%(column_0_name)s",
     "ck": "ck_%(table_name)s_%(constraint_name)s",
     "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
     "pk": "pk_%(table_name)s",
 }
+
+
+# The Postgres schema every table is in. Several projects write to one database,
+# where each project's own tables live beside these, so the log keeps to a schema
+# of its own.
+#
+# **Named on the tables and not set as the connection's `search_path`**, which
+# would have been one line in `engine.session_settings`. A pooler in transaction
+# mode hands the next statement to another server connection, whose setting is
+# whatever was left there, and a row would then be written to a table of the
+# same name in another schema, or refused. A name in the statement cannot be
+# lost on the way.
+SCHEMA = "llm_log"
 
 
 class Base(DeclarativeBase):
@@ -54,7 +68,7 @@ class Base(DeclarativeBase):
     invisible.
     """
 
-    metadata = MetaData(naming_convention=NAMING_CONVENTION)
+    metadata = MetaData(schema=SCHEMA, naming_convention=NAMING_CONVENTION)
 
     # DEPARTURE 4. Not in the design's column list. Every table carries the two
     # row-lifecycle stamps, and they are on the base so a table added next year

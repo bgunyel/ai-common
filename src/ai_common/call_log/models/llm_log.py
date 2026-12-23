@@ -89,7 +89,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from ai_common.call_log.models.base import Base
+from ai_common.call_log.models.base import SCHEMA, Base
 
 
 def _jsonb() -> JSONB:
@@ -253,6 +253,10 @@ class LlmRun(Base):
     run_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, primary_key=True, default=uuid.uuid4
     )
+    # Which application this was: `CallLogSettings.project`. Several write to one
+    # log, and a call and an attempt reach it through their `run_id`. Required,
+    # and there from the first migration, so no row has to be guessed about.
+    project: Mapped[str] = mapped_column(String, nullable=False)
     entry_point: Mapped[str] = mapped_column(String, nullable=False)
     commit_sha: Mapped[str] = mapped_column(String, nullable=False)
 
@@ -313,7 +317,7 @@ class LlmCall(Base):
         Uuid, primary_key=True, default=uuid.uuid4
     )
     run_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("llm_run.run_id"), nullable=False, index=True
+        ForeignKey(f"{SCHEMA}.llm_run.run_id"), nullable=False, index=True
     )
 
     # Eval concepts. The product path has neither, and that is not a gap.
@@ -647,9 +651,9 @@ class LlmAttempt(Base):
         # Comparing the strings for drift finds a mismatch that is none.
         # `EXPLAIN` on a throwaway Postgres 17.4 read this index chosen, the
         # disjunction gone from `Filter` (design doc footer, 2026-12-23).
-        # Changed by revision `9e4a467c0d21` (the header arm) and then
-        # `b7d3e1a5c942` (its 200); each downgrade restores the predicate
-        # before it.
+        # The first migration here creates it as it stands. In
+        # clause-and-effect it came in three steps, the last two being the
+        # header arm (`9e4a467c0d21`) and its 200 (`b7d3e1a5c942`).
         Index(
             "ix_llm_attempt_pending_enrichment",
             "llm_server",

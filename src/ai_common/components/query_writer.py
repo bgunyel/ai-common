@@ -69,7 +69,9 @@ class QueryWriter:
         base_llm = get_llm(model_name=model_params['model'],
                            model_provider=model_params['model_provider'],
                            api_key=model_params['api_key'],
-                           model_args=model_params['model_args'])
+                           model_args=model_params['model_args'],
+                           app_url=model_params.get('app_url'),
+                           app_title=model_params.get('app_title'))
 
     def run(self, state: BaseModel, config: RunnableConfig) -> BaseModel:
 

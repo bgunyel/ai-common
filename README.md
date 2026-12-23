@@ -413,8 +413,18 @@ model_params = {
     "model_provider": LlmServers.OPENAI,  # LlmServers enum
     "api_key": SecretStr("your-api-key"),
     "model_args": {"reasoning_effort": "high"},
+    # Optional, OpenRouter only:
+    "app_url": "https://github.com/you/your-app",
+    "app_title": "your-app",
 }
 ```
+
+`app_url` and `app_title` are OpenRouter app attribution, passed to the
+`get_llm` parameters of the same names: see [OpenRouter](#openrouter) for what
+is sent when one is left out, `None` or an empty string. Each is optional on its
+own, and other providers ignore both. They belong directly in `model_params`,
+not in its `model_args`, where `get_llm` refuses them on OpenRouter with a
+`ValueError`.
 
 ### QueryWriter
 

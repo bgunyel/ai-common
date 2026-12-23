@@ -8,8 +8,9 @@ import asyncio
 import json
 import re
 import threading
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Callable, NamedTuple
+from typing import NamedTuple
 
 import pytest
 from pydantic import SecretStr

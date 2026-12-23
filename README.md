@@ -423,7 +423,8 @@ model_params = {
 `get_llm` parameters of the same names: see [OpenRouter](#openrouter) for what
 is sent when one is left out, `None` or an empty string. Each is optional on its
 own, and other providers ignore both. They belong directly in `model_params`,
-not in its `model_args`, where OpenRouter refuses them with a `ValueError`.
+not in its `model_args`, where `get_llm` refuses them on OpenRouter with a
+`ValueError`.
 
 ### QueryWriter
 

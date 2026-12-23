@@ -176,6 +176,17 @@ def test_the_variables_apply_to_a_setting_that_is_not_given(server, sdk_variable
     assert _sent_headers(server, model_args, **parameters) == _FROM_THE_VARIABLES
 
 
+@pytest.mark.parametrize(
+    'categories, sent',
+    [('a', {'X-OpenRouter-Categories': 'a'}), ('', {})],
+    ids=['a string', 'empty'],
+)
+def test_x_open_router_categories_wins_over_its_variable(server, sdk_variables, categories, sent):
+    others = {name: value for name, value in _FROM_THE_VARIABLES.items() if name != 'X-OpenRouter-Categories'}
+
+    assert _sent_headers(server, {'x_open_router_categories': categories}) == others | sent
+
+
 def test_a_client_of_none_is_the_same_as_none_given(server, sdk_variables):
     headers = _sent_headers(
         server,

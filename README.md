@@ -301,7 +301,10 @@ A given setting cancels its own variable, and only that one. An empty value
 counts as given: `app_url=""`, `app_title=""` and `app_categories: []` send no
 header for that setting, whatever the variables are, so an empty `app_title`
 sends neither `X-Title` nor `X-OpenRouter-Title`. With `None`, or the setting
-left out, its variable still applies. `get_llm` never changes the environment.
+left out, its variable still applies. A string given as
+`x_open_router_categories` in `model_args` wins over
+`OPENROUTER_X_OPEN_ROUTER_CATEGORIES` too, and `""` sends no categories header.
+`get_llm` never changes the environment.
 
 With a `client` of your own in `model_args`, `app_url`, `app_title` and
 `app_categories` have no effect. Set `http_referer` and `x_open_router_title` on

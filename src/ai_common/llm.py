@@ -162,8 +162,10 @@ def get_llm(model_name: ModelNames,
     `app_categories` (a `model_args` key) cancels the first, second or third of
     these variables respectively, and no other. An empty value counts as given:
     `''` or `[]` sends no header for that setting, whatever the variables are.
-    With `None`, or the setting left out, its variable still applies. The
-    environment is never changed.
+    With `None`, or the setting left out, its variable still applies. A string
+    given as `x_open_router_categories` in `model_args` wins over the third
+    variable too, and `''` sends no categories header. The environment is never
+    changed.
 
     They are parameters rather than `model_args` keys, and the OpenRouter
     branch refuses them there. Every other branch forwards `model_args` whole

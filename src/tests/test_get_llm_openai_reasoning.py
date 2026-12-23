@@ -86,6 +86,14 @@ def test_reasoning_effort_other_than_the_string_none_drops_sampling_settings(eff
     assert llm.reasoning == {'effort': effort, 'summary': 'auto'}
 
 
+# With a `reasoning` key, even `reasoning: None`, the effort is read only there.
+@pytest.mark.parametrize('reasoning', [None, {}, {'effort': 'high'}])
+def test_reasoning_effort_none_beside_a_reasoning_key_does_not_keep_sampling_settings(reasoning):
+    llm = _build({'reasoning': reasoning, 'reasoning_effort': 'none'} | _SAMPLING)
+
+    assert (llm.temperature, llm.top_p) == (None, None)
+
+
 @pytest.mark.parametrize('model_args', _WITHOUT_EFFORT + _EFFORT_NONE + [{'reasoning_effort': 'high'}])
 def test_a_dropped_setting_is_not_logged(model_args, caplog):
     _build(model_args | _SAMPLING)

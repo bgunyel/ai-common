@@ -12,8 +12,6 @@ ENV_FILE_DIR = os.path.abspath(os.path.join(FILE_DIR, os.pardir))
 
 class Settings(BaseSettings):
     APPLICATION_NAME: str = "AI-Common"
-    APPLICATION_OWNER: SecretStr = SecretStr("Bertan Günyel")
-    IDENTITY_EMAIL: SecretStr = SecretStr("bertan.gunyel@gmail.com")
 
     # AI related
     LANGSMITH_API_KEY: SecretStr = ""

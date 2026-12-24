@@ -33,6 +33,7 @@ from asyncpg.transaction import Transaction
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
+from fake_db import FAKE_URL
 from ai_common.call_log import engine as engine_module
 from ai_common.call_log.capture import recorder, socket_patch
 from ai_common.call_log.capture.context import RUN, with_deadline
@@ -40,7 +41,6 @@ from ai_common.call_log.models import EnrichmentOutcome, LlmAttempt, LlmCall
 from ai_common.call_log.repos import LEDGER, AsyncCallLog, reset_ledger
 from ai_common.call_log.repos import statements
 
-FAKE_URL = "postgresql://postgres.abcdefghijkl:hunter2@aws-0-eu-central-2.pooler.supabase.com:5432/postgres"
 
 RUN_ID = uuid.UUID("11111111-1111-4111-8111-111111111111")
 FIRST_ATTEMPT = uuid.UUID("33333333-3333-4333-8333-333333333333")

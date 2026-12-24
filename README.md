@@ -436,15 +436,29 @@ uv run --env-file .env.admin python -m ai_common.call_log.migrate upgrade head
 ```
 
 Everything goes into the schema `llm_log`, Alembic's version table included, so
-several projects can share the database and the log. The application itself needs
-much less, so give it its own login, and put that one in the `DB_URL` it reads:
+several projects can share the database and the log.
 
-```sql
-CREATE ROLE llm_log_writer LOGIN PASSWORD '...';
-GRANT USAGE ON SCHEMA llm_log TO llm_log_writer;
-GRANT SELECT, INSERT, UPDATE ON llm_log.llm_run, llm_log.llm_call, llm_log.llm_attempt
-    TO llm_log_writer;
+Then create the two roles the log is used with. What each may do is in
+[`roles.sql`](src/ai_common/call_log/roles.sql), column by column:
+
+| Role | For | May |
+| --- | --- | --- |
+| `llm_log_writer` | the applications | add rows, and complete its own. It reads only the ids, times and states it needs for that: no costs, errors or model output |
+| `llm_log_reader` | the analysis | read everything, change nothing |
+
+From a checkout of this repository, one script does all of step 2, the tables
+included. Run it without `--apply` first: it changes nothing and says which
+database it is.
+
+```bash
+uv run --all-groups python scripts/create_call_log_roles.py --admin-env .env.admin
+uv run --all-groups python scripts/create_call_log_roles.py --admin-env .env.admin --write-env .env.call-log --apply
 ```
+
+It makes the passwords and writes both addresses to that file, as
+`CALL_LOG_DB_URL` and `CALL_LOG_READER_DB_URL`. Run it again after an update that
+changes the tables or the roles; the passwords stay as they are. An application's
+`DB_URL` is the writer's address.
 
 **3. Register the settings and enter a run**, once per process:
 
@@ -536,7 +550,8 @@ plain = get_llm(...) | RunnableLambda(
 - **Prompts are not stored**, only their hash. The model's text is stored only for a
   call that failed.
 - **Each project writes and completes only its own rows**, told apart by
-  `llm_run.project`.
+  `llm_run.project`. The code keeps to that; the database does not enforce it
+  between projects that share the writer.
 
 The reasons behind the design are written in the code, and at length in
 clause-and-effect's

@@ -24,6 +24,9 @@ and a set of small utilities for research/RAG pipelines.
   `SearchQuery`/`Queries` models.
 - **Token-cost accounting** — compute USD cost from token usage using a
   built-in price table.
+- **LLM call log** — an optional install that records every model call, and
+  every request behind it, in Postgres: what it cost, how long it took, which
+  provider answered, and which code made it.
 - **Engine framework** — a thin orchestration layer that runs a responder
   graph, tracks history, and persists responses.
 - **Utilities** — flow-chart generation, source formatting, and thinking-token
@@ -62,18 +65,8 @@ Or with `uv`:
 uv add "ai-common @ git+https://github.com/bgunyel/ai-common.git@main"
 ```
 
-A project that logs its model calls asks for the optional install:
-
-```toml
-"ai-common[call-log] @ git+https://github.com/bgunyel/ai-common.git@main",
-```
-
-Without it everything else works, and registering the call log's settings raises
-an error that names the install. **The call log is new here, and how to use it is
-not described yet** beyond the docstrings of `ai_common.call_log`: `settings`,
-`run` and `call` are where to start. Its tables are created with
-`uv run --env-file .env python -m ai_common.call_log.migrate upgrade head`, which
-reads `DB_URL`.
+A project that logs its model calls asks for `ai-common[call-log]` instead: see
+[LLM Call Log](#llm-call-log).
 
 ## Quick Start
 
@@ -401,6 +394,150 @@ unique_sources = await web_search.search(
 For lower-level control there is also `tavily_search_async(...)`, plus the
 post-processing helpers `deduplicate_sources()`, `format_sources()`, and
 `deduplicate_and_format_sources()`.
+
+## LLM Call Log
+
+`ai_common.call_log` writes three kinds of rows to Postgres:
+
+| Table | One row per | Holds, among others |
+| --- | --- | --- |
+| `llm_log.llm_run` | process | project, entry point, commit, uncommitted files, start and end |
+| `llm_log.llm_call` | logical call | model, status, seconds, tokens, cost, stage, error |
+| `llm_log.llm_attempt` | HTTP request to OpenRouter | status, cost, the provider that answered, generation id, routing chain |
+
+A call that is retried has one call row and several attempt rows. **What it really
+cost is the sum of its attempts**; the call's own `cost` is the last answer's.
+
+**Logging never breaks the application.** A database that cannot be reached, or a
+setting that cannot be read, costs a warning and the rows, and the model call goes
+on. The run's exit report says how many writes landed.
+
+### Setting it up
+
+**1. Install it.** The second line is for creating the tables, and belongs in a
+development group:
+
+```toml
+"ai-common[call-log] @ git+https://github.com/bgunyel/ai-common.git@main",
+"ai-common[call-log-migrations] @ git+https://github.com/bgunyel/ai-common.git@main",
+```
+
+**2. Create the tables**, once per database and again after an update that brings a
+migration. The command reads `DB_URL` from the environment. It needs a login that may
+create a schema, so keep that one in a git-ignored file of its own:
+
+```bash
+uv run --env-file .env.admin python -m ai_common.call_log.migrate upgrade head --sql  # print only
+uv run --env-file .env.admin python -m ai_common.call_log.migrate upgrade head
+```
+
+Everything goes into the schema `llm_log`, Alembic's version table included, so
+several projects can share the database and the log. The application itself needs
+much less, so give it its own login, and put that one in the `DB_URL` it reads:
+
+```sql
+CREATE ROLE llm_log_writer LOGIN PASSWORD '...';
+GRANT USAGE ON SCHEMA llm_log TO llm_log_writer;
+GRANT SELECT, INSERT, UPDATE ON llm_log.llm_run, llm_log.llm_call, llm_log.llm_attempt
+    TO llm_log_writer;
+```
+
+**3. Register the settings and enter a run**, once per process:
+
+```python
+import asyncio
+import logging
+import os
+from functools import partial
+from pathlib import Path
+
+from pydantic import BaseModel, SecretStr
+
+from ai_common import LlmServers, ModelNames, get_llm
+from ai_common.call_log.call import llm_call
+from ai_common.call_log.git import git_version
+from ai_common.call_log.run import call_log_run
+from ai_common.call_log.settings import CallLogSettings, register
+
+register(CallLogSettings(
+    project="my-app",
+    db_url=lambda: os.environ.get("DB_URL", ""),  # empty: the log is off
+    openrouter_api_key=lambda: os.environ.get("OPENROUTER_API_KEY", ""),
+    code_version=partial(git_version, Path(__file__).resolve().parent),
+))
+
+MODEL = {
+    "model": ModelNames.DEEPSEEK_V_3_2,
+    "model_provider": LlmServers.OPENROUTER,
+    "model_args": {},
+}
+
+
+class Answer(BaseModel):
+    """The answer to the question."""
+
+    text: str
+
+
+async def main():
+    llm = get_llm(
+        model_name=MODEL["model"],
+        model_provider=MODEL["model_provider"],
+        api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
+        model_args=dict(MODEL["model_args"]),
+    ).with_structured_output(Answer, include_raw=True)
+
+    async with call_log_run():
+        response = await llm_call(
+            llm, "What is a call log for?", model_params=MODEL, stage="answer"
+        )
+        print(response.value.text, response.cost)
+
+
+if __name__ == "__main__":
+    # The exit report is logged at INFO, and configuring logging is yours to do.
+    logging.basicConfig(level=logging.INFO)
+    asyncio.run(main())
+```
+
+- **`include_raw=True` is required.** `llm_call` reads the cost and the ids off the
+  raw message.
+- **Synchronous code** uses `call_log_run_sync` and `llm_call_sync`.
+- **Call `sys.exit` after the `with` block**, not in it: a run left by an exception
+  has no `finished_at`.
+- `stage` and `metadata` are yours to use. `with_case` and `with_deadline`, in
+  `ai_common.call_log.capture.context`, record which case a call belongs to and
+  under which deadline it ran.
+
+A model without structured output needs its message in the same shape:
+
+```python
+from langchain_core.runnables import RunnableLambda
+
+plain = get_llm(...) | RunnableLambda(
+    lambda message: {"raw": message, "parsed": message.content, "parsing_error": None}
+)
+```
+
+### What to know about it
+
+- **Only OpenRouter has attempt rows.** The log sees requests by patching `httpx`,
+  and the clients of OpenAI and Anthropic now use `httpx2`. Their calls are logged,
+  their single requests are not.
+- **A model called without `llm_call` has no call row.** If it goes to OpenRouter
+  during a run, its attempts are written with an empty `call_id`, so it shows.
+- **At the end of a run, OpenRouter is asked for each generation's record**, for at
+  most 45 seconds, because it is not ready right after the call. What is not ready
+  yet is taken by the project's next run.
+- **Prompts are not stored**, only their hash. The model's text is stored only for a
+  call that failed.
+- **Each project writes and completes only its own rows**, told apart by
+  `llm_run.project`.
+
+The reasons behind the design are written in the code, and at length in
+clause-and-effect's
+[`llm-call-log.md`](https://github.com/bgunyel/clause-and-effect/blob/clause-and-effect--v0.3.0/docs/design/llm-call-log.md),
+where the log was built.
 
 ## Token-Cost Accounting
 

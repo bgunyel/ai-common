@@ -44,6 +44,7 @@ from sqlalchemy.exc import (
     StatementError,
 )
 
+from fake_db import FAKE_HOST, FAKE_PASSWORD, FAKE_PORT, FAKE_TARGET, FAKE_URL, FAKE_USER
 from ai_common.call_log import engine as engine_module
 from ai_common.call_log.engine import (
     engine_url,
@@ -55,12 +56,9 @@ from ai_common.call_log.engine import (
     warm_up_sync,
 )
 
-# A URL with the shape of the real one — Supabase's session pooler on 5432,
-# a dotted username, a password that is a recognisable sentinel — and pointing
-# nowhere. `hunter2` appears in no other test and is what redaction is checked
-# against.
-FAKE_URL = "postgresql://postgres.abcdefghijkl:hunter2@aws-0-eu-central-2.pooler.supabase.com:5432/postgres"
-FAKE_PASSWORD = "hunter2"
+# The address comes from `fake_db`: a session pooler's shape, a dotted username
+# on 5432, and pointing nowhere. FAKE_PASSWORD is a recognisable sentinel, and
+# what redaction is checked against.
 
 
 @pytest.fixture(autouse=True)
@@ -175,14 +173,14 @@ def test_the_async_warm_up_declines_on_the_same_terms(db_url):
 
 def test_safe_target_names_the_host_and_database_and_not_the_credentials(db_url):
     db_url()
-    assert safe_target() == "aws-0-eu-central-2.pooler.supabase.com:5432/postgres"
+    assert safe_target() == FAKE_TARGET
 
 
 def test_safe_target_leaks_neither_the_password_nor_the_username(db_url):
     db_url()
     target = safe_target()
     assert FAKE_PASSWORD not in target
-    assert "postgres.abcdefghijkl" not in target
+    assert FAKE_USER not in target
 
 
 def test_safe_target_survives_an_unparseable_url(db_url):
@@ -1552,7 +1550,7 @@ def testredact_moves_the_cut_back_over_a_spelling_that_overlaps_an_earlier_one(d
 def testredact_strips_a_password_that_ends_where_the_cut_falls(db_url):
     """It is whole in what is kept, so it is replaced and not cut back to."""
     db_url()
-    assert engine_module.redact("rejected hunter2\nDETAIL:  more") == (
+    assert engine_module.redact(f"rejected {FAKE_PASSWORD}\nDETAIL:  more") == (
         "rejected ***\n[text after the main line withheld (#464)]"
     )
 
@@ -2024,10 +2022,10 @@ def test_rewriting_the_driver_changes_nothing_else():
     pooler — where asyncpg's prepared statements break intermittently.
     """
     rewritten = engine_url(FAKE_URL, "postgresql+asyncpg")
-    assert rewritten.host == "aws-0-eu-central-2.pooler.supabase.com"
-    assert rewritten.port == 5432
+    assert rewritten.host == FAKE_HOST
+    assert rewritten.port == FAKE_PORT
     assert rewritten.database == "postgres"
-    assert rewritten.username == "postgres.abcdefghijkl"
+    assert rewritten.username == FAKE_USER
     assert rewritten.password == FAKE_PASSWORD
 
 

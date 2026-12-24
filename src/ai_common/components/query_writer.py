@@ -4,7 +4,6 @@ import json
 from typing import Any, Final
 
 from langchain_core.runnables import RunnableConfig
-from langchain_core.callbacks import get_usage_metadata_callback
 from pydantic import BaseModel
 
 from ai_common import get_config_from_runnable, get_llm, NodeBase, SearchQuery
@@ -66,10 +65,12 @@ class QueryWriter:
     def __init__(self, model_params: dict[str, Any], configuration_module_prefix: str):
         self.model_name = model_params['model']
         self.configuration_module_prefix: Final = configuration_module_prefix
-        base_llm = get_llm(model_name=model_params['model'],
-                           model_provider=model_params['model_provider'],
-                           api_key=model_params['api_key'],
-                           model_args=model_params['model_args'])
+        self.base_llm = get_llm(model_name=model_params['model'],
+                                model_provider=model_params['model_provider'],
+                                api_key=model_params['api_key'],
+                                model_args=model_params['model_args'],
+                                app_url=model_params.get('app_url'),
+                                app_title=model_params.get('app_title'))
 
     def run(self, state: BaseModel, config: RunnableConfig) -> BaseModel:
 
@@ -102,15 +103,16 @@ class QueryWriter:
         instructions = QUERY_WRITER_INSTRUCTIONS.format(topic=topic,
                                                         today=datetime.date.today().isoformat(),
                                                         number_of_queries=number_of_queries)
-        with get_usage_metadata_callback() as cb:
-            results = await self.base_llm.ainvoke(instructions, response_format={"type": "json_object"})
-            token_usage = {
-                'input_tokens': cb.usage_metadata[self.model_name]['input_tokens'],
-                'output_tokens': cb.usage_metadata[self.model_name]['output_tokens'],
-            }
+        results = await self.base_llm.ainvoke(instructions, response_format={"type": "json_object"})
+        if results.usage_metadata is None:
+            raise ValueError(f'The response from {self.model_name.value} has no token usage.')
+        token_usage = {
+            'input_tokens': results.usage_metadata['input_tokens'],
+            'output_tokens': results.usage_metadata['output_tokens'],
+        }
 
-            json_dict = json.loads(results.content)
-            search_queries = [SearchQuery(**q) for q in json_dict['queries']]
+        json_dict = json.loads(results.text)
+        search_queries = [SearchQuery(**q) for q in json_dict['queries']]
 
         return {
             'search_queries': search_queries,

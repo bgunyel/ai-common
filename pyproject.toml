@@ -1,6 +1,6 @@
 [project]
 name = "ai-common"
-version = "0.2.0"
+version = "0.3.0"
 description = "Common classes and functions for AI code"
 readme = "README.md"
 authors = [
@@ -24,6 +24,20 @@ dependencies = [
 
 ]
 
+[project.optional-dependencies]
+# The LLM call log's own, so a project that does not log installs no database
+# driver. asyncpg serves async callers and psycopg synchronous ones.
+call-log = [
+    "asyncpg>=0.31.0",
+    "httpx>=0.28.1",
+    "psycopg[binary]>=3.2.12",
+    "sqlalchemy[asyncio]>=2.0.44",
+]
+call-log-migrations = [
+    "ai-common[call-log]",
+    "alembic>=1.17.1",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -37,7 +51,14 @@ build-backend = "hatchling.build"
 required-version = ">=0.12,<0.13"
 
 [dependency-groups]
-test = ["pytest>=9.0.3"]
+test = [
+    "pytest>=9.0.3",
+    # The tests need the optional install. It also has to be in a group for the
+    # supply-chain gate: supply-chain-guards up to 0.1.3 scans what
+    # `uv export --all-groups` lists, which leaves out a package locked only for
+    # an extra, and upgrade-safe syncs with `--all-groups`.
+    "ai-common[call-log-migrations]",
+]
 lint = ["ruff<1.0,>=0.5"]
 scripts = [
     "pydantic-settings>=2.14.2",

@@ -24,6 +24,9 @@ and a set of small utilities for research/RAG pipelines.
   `SearchQuery`/`Queries` models.
 - **Token-cost accounting** — compute USD cost from token usage using a
   built-in price table.
+- **LLM call log** — an optional install that records every model call, and
+  every request behind it, in Postgres: what it cost, how long it took, which
+  provider answered, and which code made it.
 - **Engine framework** — a thin orchestration layer that runs a responder
   graph, tracks history, and persists responses.
 - **Utilities** — flow-chart generation, source formatting, and thinking-token
@@ -39,6 +42,11 @@ and a set of small utilities for research/RAG pipelines.
     `langchain-openai>=1.0.1`, `langchain-openrouter>=0.2.6`
   - `ollama>=0.6.0`, `openai>=2.6.0`
   - `pillow>=11.3.0`, `tavily-python>=0.7.12`, `tqdm>=4.67.1`
+- Optional, for the LLM call log (`ai_common.call_log`):
+  - `ai-common[call-log]`: `sqlalchemy[asyncio]>=2.0.44`, `asyncpg>=0.31.0`,
+    `psycopg[binary]>=3.2.12`, `httpx>=0.28.1`
+  - `ai-common[call-log-migrations]`: the same and `alembic>=1.17.1`, for
+    creating and updating its tables
 
 ## Installation
 
@@ -57,6 +65,9 @@ Or with `uv`:
 uv add "ai-common @ git+https://github.com/bgunyel/ai-common.git@main"
 ```
 
+A project that logs its model calls asks for `ai-common[call-log]` instead: see
+[LLM Call Log](#llm-call-log).
+
 ## Quick Start
 
 ```python
@@ -65,7 +76,7 @@ from ai_common import get_llm, LlmServers, ModelNames, WebSearch
 
 # 1. Get a provider-agnostic LLM (returns a LangChain BaseChatModel)
 llm = get_llm(
-    model_name=ModelNames.GPT_5_1,
+    model_name=ModelNames.GPT_6_2_SOL,
     model_provider=LlmServers.OPENAI,
     api_key=SecretStr("your-openai-api-key"),
     model_args={"reasoning_effort": "high"},
@@ -141,22 +152,29 @@ def get_llm(
 - `api_key` — a `pydantic.SecretStr`.
 - `model_args` — provider-specific keyword arguments (temperature, top_p,
   reasoning effort, …). The function normalizes common keys per provider (see
-  notes below).
+  notes below). It works on its own copy, so one dictionary can build several
+  models.
 - `app_url`, `app_title` — OpenRouter app attribution (see
   [OpenRouter](#openrouter)). Every other provider ignores them, so a caller
   can pass the same values whatever the provider. They are parameters, not
   `model_args` keys, because every other provider forwards `model_args` into
-  its constructor, and `ChatAnthropic` and `ChatGroq` put an unknown keyword
-  in the request body.
+  its constructor, and on `ANTHROPIC`, `GROQ` and `OPENAI` every call to the
+  model would then fail with a `TypeError`.
 
 Supported `LlmServers`: `ANTHROPIC`, `GOOGLE`, `GROQ`, `OLLAMA`, `OPENAI`,
 `OPENROUTER`. `VLLM` is reserved but currently raises `NotImplementedError`.
+
+On `ANTHROPIC`, `GROQ`, `OPENAI` and `OPENROUTER`, `stream` in `model_args`,
+directly or in `model_kwargs`, raises a `ValueError` whatever its value. Remove
+it: `.stream()` and `.astream()` stream without it. To make `invoke` stream as
+well, pass `streaming: True`. Do not turn `stream: False` into
+`streaming: False`, which stops `.stream()` and `.astream()` from streaming.
 
 ### OpenAI
 
 ```python
 llm = get_llm(
-    model_name=ModelNames.GPT_5_1,
+    model_name=ModelNames.GPT_6_2_SOL,
     model_provider=LlmServers.OPENAI,
     api_key=SecretStr("your-api-key"),
     model_args={"reasoning_effort": "high"},
@@ -164,9 +182,23 @@ llm = get_llm(
 ```
 
 Uses the Responses API (`use_responses_api=True`). `reasoning_effort` is mapped
-to a `reasoning={"effort": ..., "summary": "auto"}` block; when effort is not
-`"none"`, `temperature`/`top_p`/`logprobs` are dropped (unsupported with
-reasoning).
+to a `reasoning={"effort": ..., "summary": "auto"}` block.
+
+A reasoning setting is optional. `temperature` and `top_p` (unsupported with
+reasoning) are dropped, without an error, unless the effort is `"none"`; a missing
+effort drops them too. To keep them, pass `reasoning_effort: "none"`, even on a
+model whose own default is `"none"`. With a `reasoning` key in `model_args`, even
+`reasoning: None`, `reasoning_effort` does not keep them: put `"effort": "none"`
+in the `reasoning` block and leave `reasoning_effort` out.
+
+A `logprobs` given directly in `model_args` is always dropped, at every effort
+and without an error, so a caller who asks for it gets none: the Responses API has
+no such argument.
+
+Not every model accepts the effort `"none"`. `gpt-6.3-astra` and `gpt-6.2-sol`
+do not, so `temperature` and `top_p` cannot be used with them. `get_llm` does
+not check this: it builds the model, and the failure comes when the model is
+called. `gpt-6.1-terra` and `gpt-6-luna` accept `"none"`.
 
 ### Anthropic
 
@@ -207,8 +239,10 @@ llm = get_llm(
 )
 ```
 
-Runs with `service_tier="auto"`. `top_p` is moved into `model_kwargs`;
-`reasoning` is mapped to `reasoning_effort`.
+Runs with `service_tier="auto"`. `top_p` is moved into `model_kwargs`, and
+merged with a `model_kwargs` of your own; `top_p` both directly and in
+`model_kwargs` raises a `ValueError`, even with equal values. `reasoning` is
+mapped to `reasoning_effort`.
 
 ### Ollama (Cloud)
 
@@ -237,16 +271,91 @@ llm = get_llm(
 )
 ```
 
-`temperature` (default `0`), `top_p` (default `0.95`), and `reasoning_effort`
-are pulled out explicitly; any remaining `model_args` are passed via
-`model_kwargs`, which langchain merges into the request body.
+`temperature` defaults to `0` and `top_p` to `0.95`. `reasoning_effort` is
+mapped to a `reasoning={"effort": ..., "summary": "auto"}` block; pass
+`reasoning` instead to set the whole block yourself.
+
+Every other key in `model_args` that `ChatOpenRouter` has as a field, by name or
+alias (`max_tokens`, `seed`, `max_retries`, `timeout`, …), is set on the model.
+A key that is not a field is passed via `model_kwargs`, whose entries langchain
+hands to the OpenRouter SDK call: `provider`, which the SDK knows, is sent in
+the request body, while a key it does not know makes the call fail with a
+`TypeError`, and no request is sent. A `model_kwargs` of your own is merged with
+those keys, but `reasoning_effort` in it raises a `ValueError`: pass
+that directly in `model_args`.
+
+Setting one thing twice raises a `ValueError` too: the same key directly and in
+`model_kwargs`, a field's name and its alias (`stop` and `stop_sequences`), or
+two keys for one field (`reasoning_effort` and `reasoning`, `provider` and
+`openrouter_provider`, and the four pairs below).
+
+You can pass four arguments of the OpenRouter SDK's `chat.send` in place of a
+field. Each sets the same thing as its field, and wins over it:
+
+| SDK key | Field it replaces |
+| --- | --- |
+| `server_url` | `base_url` / `openrouter_api_base` |
+| `timeout_ms` | `timeout` / `request_timeout` |
+| `retries` | `max_retries` |
+| `x_open_router_categories` | `app_categories` |
+
+Pass one of a pair, not both. An SDK key alone is passed to every SDK call.
+`timeout` and `timeout_ms` are both in milliseconds. They limit how long a
+request may go without receiving anything, not how long the call takes. Without
+either, or with `None`, `get_llm` uses 120 seconds, because OpenRouter often
+sends nothing until the model starts to answer. A request that is cut off is
+sent again, as far as `max_retries` allows. `retries` takes the SDK's
+`RetryConfig` (from `openrouter.utils`), or `None` for no retries, not a number
+as `max_retries` does: any other value is not refused and turns retries off.
+
+A `max_retries` of 0 or below means no retries. A positive value is not a count
+of retries: each unit allows about 150 seconds of retrying. A `client` of your
+own keeps its own retry settings, whatever `max_retries` is, though `retries`
+in `model_args` overrides them on the model's calls.
+
+The model name, the API key, `app_url` and `app_title` have their own `get_llm`
+parameters, and raise a `ValueError` in `model_args`. `http_referer` and
+`x_open_router_title` raise one too, directly or in `model_kwargs`, whatever
+their value: they are the OpenRouter SDK's names for what `app_url` and
+`app_title` set.
 
 `app_url` / `app_title` go to `ChatOpenRouter`, which sends them as the
 `HTTP-Referer` / `X-Title` headers that OpenRouter's dashboard attributes the
 spend to. Leave them out and `ChatOpenRouter` keeps its own defaults:
 `OPENROUTER_APP_URL` / `OPENROUTER_APP_TITLE` if set, otherwise
 `https://docs.langchain.com` and `LangChain`. A value passed here overrides
-those variables, and an empty string sends no header at all.
+those variables, and an empty string sends no header at all. The SDK's
+variables below still apply to a setting you leave out.
+
+The OpenRouter SDK reads three more variables itself, when the model is built:
+
+| Variable | What it does | Setting that cancels it |
+| --- | --- | --- |
+| `OPENROUTER_HTTP_REFERER` | replaces `HTTP-Referer` | `app_url` |
+| `OPENROUTER_X_OPEN_ROUTER_TITLE` | adds `X-OpenRouter-Title` beside `X-Title` | `app_title` |
+| `OPENROUTER_X_OPEN_ROUTER_CATEGORIES` | replaces `X-OpenRouter-Categories` | `app_categories`, in `model_args` |
+
+A given setting cancels its own variable, and only that one. An empty value
+counts as given: `app_url=""`, `app_title=""` and `app_categories: []` send no
+header for that setting, whatever the variables are, so an empty `app_title`
+sends neither `X-Title` nor `X-OpenRouter-Title`. With `None`, or the setting
+left out, its variable still applies. A string given as
+`x_open_router_categories` in `model_args` wins over
+`OPENROUTER_X_OPEN_ROUTER_CATEGORIES` too, and `""` sends no categories header.
+`get_llm` never changes the environment.
+
+With a `client` of your own in `model_args`, `app_url`, `app_title`,
+`app_categories`, `base_url`, `timeout` and `max_retries` have no effect. Set
+`http_referer` and `x_open_router_title` on that client, as in
+`OpenRouter(api_key=..., http_referer=..., x_open_router_title=...)`. In place
+of `app_categories`, `base_url`, `timeout` and `max_retries`, pass
+`x_open_router_categories`, `server_url`, `timeout_ms` and `retries` in
+`model_args`, or set them on that client (where `retries` is called
+`retry_config`). `x_open_router_categories` is a comma-separated string, not a
+list as `app_categories` is. Given together with the field it replaces, each of
+these raises a `ValueError` that says which of the two to pass. That client
+reads the three variables above itself, and `get_llm` never changes it. A
+`client` of `None` is the same as none given.
 
 ### Model-name aliasing
 
@@ -290,6 +399,150 @@ For lower-level control there is also `tavily_search_async(...)`, plus the
 post-processing helpers `deduplicate_sources()`, `format_sources()`, and
 `deduplicate_and_format_sources()`.
 
+## LLM Call Log
+
+`ai_common.call_log` writes three kinds of rows to Postgres:
+
+| Table | One row per | Holds, among others |
+| --- | --- | --- |
+| `llm_log.llm_run` | process | project, entry point, commit, uncommitted files, start and end |
+| `llm_log.llm_call` | logical call | model, status, seconds, tokens, cost, stage, error |
+| `llm_log.llm_attempt` | HTTP request to OpenRouter | status, cost, the provider that answered, generation id, routing chain |
+
+A call that is retried has one call row and several attempt rows. **What it really
+cost is the sum of its attempts**; the call's own `cost` is the last answer's.
+
+**Logging never breaks the application.** A database that cannot be reached, or a
+setting that cannot be read, costs a warning and the rows, and the model call goes
+on. The run's exit report says how many writes landed.
+
+### Setting it up
+
+**1. Install it.** The second line is for creating the tables, and belongs in a
+development group:
+
+```toml
+"ai-common[call-log] @ git+https://github.com/bgunyel/ai-common.git@main",
+"ai-common[call-log-migrations] @ git+https://github.com/bgunyel/ai-common.git@main",
+```
+
+**2. Create the tables**, once per database and again after an update that brings a
+migration. The command reads `DB_URL` from the environment. It needs a login that may
+create a schema, so keep that one in a git-ignored file of its own:
+
+```bash
+uv run --env-file .env.admin python -m ai_common.call_log.migrate upgrade head --sql  # print only
+uv run --env-file .env.admin python -m ai_common.call_log.migrate upgrade head
+```
+
+Everything goes into the schema `llm_log`, Alembic's version table included, so
+several projects can share the database and the log. The application itself needs
+much less, so give it its own login, and put that one in the `DB_URL` it reads:
+
+```sql
+CREATE ROLE llm_log_writer LOGIN PASSWORD '...';
+GRANT USAGE ON SCHEMA llm_log TO llm_log_writer;
+GRANT SELECT, INSERT, UPDATE ON llm_log.llm_run, llm_log.llm_call, llm_log.llm_attempt
+    TO llm_log_writer;
+```
+
+**3. Register the settings and enter a run**, once per process:
+
+```python
+import asyncio
+import logging
+import os
+from functools import partial
+from pathlib import Path
+
+from pydantic import BaseModel, SecretStr
+
+from ai_common import LlmServers, ModelNames, get_llm
+from ai_common.call_log.call import llm_call
+from ai_common.call_log.git import git_version
+from ai_common.call_log.run import call_log_run
+from ai_common.call_log.settings import CallLogSettings, register
+
+register(CallLogSettings(
+    project="my-app",
+    db_url=lambda: os.environ.get("DB_URL", ""),  # empty: the log is off
+    openrouter_api_key=lambda: os.environ.get("OPENROUTER_API_KEY", ""),
+    code_version=partial(git_version, Path(__file__).resolve().parent),
+))
+
+MODEL = {
+    "model": ModelNames.DEEPSEEK_V_3_2,
+    "model_provider": LlmServers.OPENROUTER,
+    "model_args": {},
+}
+
+
+class Answer(BaseModel):
+    """The answer to the question."""
+
+    text: str
+
+
+async def main():
+    llm = get_llm(
+        model_name=MODEL["model"],
+        model_provider=MODEL["model_provider"],
+        api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
+        model_args=dict(MODEL["model_args"]),
+    ).with_structured_output(Answer, include_raw=True)
+
+    async with call_log_run():
+        response = await llm_call(
+            llm, "What is a call log for?", model_params=MODEL, stage="answer"
+        )
+        print(response.value.text, response.cost)
+
+
+if __name__ == "__main__":
+    # The exit report is logged at INFO, and configuring logging is yours to do.
+    logging.basicConfig(level=logging.INFO)
+    asyncio.run(main())
+```
+
+- **`include_raw=True` is required.** `llm_call` reads the cost and the ids off the
+  raw message.
+- **Synchronous code** uses `call_log_run_sync` and `llm_call_sync`.
+- **Call `sys.exit` after the `with` block**, not in it: a run left by an exception
+  has no `finished_at`.
+- `stage` and `metadata` are yours to use. `with_case` and `with_deadline`, in
+  `ai_common.call_log.capture.context`, record which case a call belongs to and
+  under which deadline it ran.
+
+A model without structured output needs its message in the same shape:
+
+```python
+from langchain_core.runnables import RunnableLambda
+
+plain = get_llm(...) | RunnableLambda(
+    lambda message: {"raw": message, "parsed": message.content, "parsing_error": None}
+)
+```
+
+### What to know about it
+
+- **Only OpenRouter has attempt rows.** The log sees requests by patching `httpx`,
+  and the clients of OpenAI and Anthropic now use `httpx2`. Their calls are logged,
+  their single requests are not.
+- **A model called without `llm_call` has no call row.** If it goes to OpenRouter
+  during a run, its attempts are written with an empty `call_id`, so it shows.
+- **At the end of a run, OpenRouter is asked for each generation's record**, for at
+  most 45 seconds, because it is not ready right after the call. What is not ready
+  yet is taken by the project's next run.
+- **Prompts are not stored**, only their hash. The model's text is stored only for a
+  call that failed.
+- **Each project writes and completes only its own rows**, told apart by
+  `llm_run.project`.
+
+The reasons behind the design are written in the code, and at length in
+clause-and-effect's
+[`llm-call-log.md`](https://github.com/bgunyel/clause-and-effect/blob/clause-and-effect--v0.3.0/docs/design/llm-call-log.md),
+where the log was built.
+
 ## Token-Cost Accounting
 
 Compute the USD cost of a run from provider/model metadata and token usage. The
@@ -299,11 +552,11 @@ price table lives in `ai_common.price.PRICE_USD_PER_MILLION_TOKENS`.
 from ai_common import calculate_token_cost, LlmServers, ModelNames
 
 llm_config = {
-    "orchestrator_model": {"model_provider": LlmServers.OPENAI, "model": ModelNames.GPT_5_1},
+    "orchestrator_model": {"model_provider": LlmServers.OPENAI, "model": ModelNames.GPT_6_2_SOL},
     "writer_model":       {"model_provider": LlmServers.GROQ,   "model": ModelNames.GPT_OSS_120B},
 }
 token_usage = {
-    ModelNames.GPT_5_1:      {"input_tokens": 12_000, "output_tokens": 3_000},
+    ModelNames.GPT_6_2_SOL:  {"input_tokens": 12_000, "output_tokens": 3_000},
     ModelNames.GPT_OSS_120B: {"input_tokens":  8_000, "output_tokens": 2_000},
 }
 
@@ -337,12 +590,22 @@ take a `model_params` dict of the shape:
 
 ```python
 model_params = {
-    "model": ModelNames.GPT_5_1,          # ModelNames enum
+    "model": ModelNames.GPT_6_2_SOL,      # ModelNames enum
     "model_provider": LlmServers.OPENAI,  # LlmServers enum
     "api_key": SecretStr("your-api-key"),
     "model_args": {"reasoning_effort": "high"},
+    # Optional, OpenRouter only:
+    "app_url": "https://github.com/you/your-app",
+    "app_title": "your-app",
 }
 ```
+
+`app_url` and `app_title` are OpenRouter app attribution, passed to the
+`get_llm` parameters of the same names: see [OpenRouter](#openrouter) for what
+is sent when one is left out, `None` or an empty string. Each is optional on its
+own, and other providers ignore both. They belong directly in `model_params`,
+not in its `model_args`, where `get_llm` refuses them on OpenRouter with a
+`ValueError`.
 
 ### QueryWriter
 
@@ -359,6 +622,10 @@ query_writer = QueryWriter(
 # Async helper — returns {"search_queries": [SearchQuery, ...], "token_usage": {...}}
 result = await query_writer.generate_queries(topic="agentic RAG", number_of_queries=5)
 ```
+
+`token_usage` holds the `input_tokens` and `output_tokens` that LangChain reads
+from the provider's response. When LangChain reads no token usage from the
+response, `generate_queries()` raises a `ValueError`.
 
 > Note: the graph-style `run(state, config)` method is a work in progress and
 > currently raises `NotImplementedError`; use `generate_queries(...)` for now.
@@ -383,6 +650,12 @@ state = await web_search_node.run_async(state, config)
 # Synchronous wrapper:
 # state = web_search_node.run(state, config)
 ```
+
+A summary is the text of the model's answer. A source whose `raw_content` is
+`None` keeps the search's own `content`, without a call to the model.
+`state.token_usage` grows by the counts that LangChain reads from the responses,
+and when LangChain reads no token usage from one of them, `run_async()` raises a
+`ValueError`.
 
 Both components read runtime search settings (category, depth, days back,
 max results per query, etc.) from a `Configuration` object resolved via
@@ -432,7 +705,8 @@ ai-common/
 │   ├── web_search.py       # WebSearch
 │   ├── utils.py            # search/formatting/flow-chart utilities
 │   ├── engine.py           # Engine
-│   └── components/         # QueryWriter, WebSearchNode
+│   ├── components/         # QueryWriter, WebSearchNode
+│   └── call_log/           # the LLM call log (optional install)
 ├── src/tests/              # public-API tests
 └── scripts/                # local dev/tooling scripts (isolated dependencies)
 ```
@@ -464,7 +738,8 @@ uv run --group scripts python scripts/main_dev.py
 git clone https://github.com/bgunyel/ai-common.git
 cd ai-common
 
-# Install all dependency groups (main + test + lint + scripts)
+# Install all dependency groups (main + test + lint + scripts). `test` includes
+# the optional install, so this is everything the lock holds.
 uv sync --all-groups
 
 # Run tests

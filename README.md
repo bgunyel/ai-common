@@ -300,7 +300,11 @@ field. Each sets the same thing as its field, and wins over it:
 | `x_open_router_categories` | `app_categories` |
 
 Pass one of a pair, not both. An SDK key alone is passed to every SDK call.
-`timeout` and `timeout_ms` are both in milliseconds. `retries` takes the SDK's
+`timeout` and `timeout_ms` are both in milliseconds. They limit how long a
+request may go without receiving anything, not how long the call takes. Without
+either, or with `None`, `get_llm` uses 120 seconds, because OpenRouter often
+sends nothing until the model starts to answer. A request that is cut off is
+sent again, as far as `max_retries` allows. `retries` takes the SDK's
 `RetryConfig` (from `openrouter.utils`), or `None` for no retries, not a number
 as `max_retries` does: any other value is not refused and turns retries off.
 

@@ -97,6 +97,10 @@ MODEL_NAME_ALIAS_DICT = {
 
     }
 
+# How long an OpenRouter request may go without receiving anything, in
+# milliseconds, when the caller sets no timeout.
+_OPENROUTER_TIMEOUT_MS = 120_000
+
 # `model_args` keys the OpenRouter branch refuses, each with the `get_llm`
 # parameter that sets the same thing.
 _OPENROUTER_KEYS_WITH_A_PARAMETER = {
@@ -203,9 +207,11 @@ def get_llm(model_name: ModelNames,
     `x_open_router_categories` (`app_categories`), `server_url` (`base_url` /
     `openrouter_api_base`), `timeout_ms` (`timeout` / `request_timeout`) and
     `retries` (`max_retries`). Each of the four alone is passed to every SDK
-    call. `timeout` and `timeout_ms` are both in milliseconds. `retries` takes
-    the SDK's `RetryConfig`, or `None` for no retries, not a number as
-    `max_retries` does: any other value is not refused and turns retries off.
+    call. `timeout` and `timeout_ms` are both in milliseconds. Without either,
+    or with `None`, a request may go 120 seconds without receiving anything
+    before it is cut off, and it is then retried. `retries` takes the SDK's
+    `RetryConfig`, or `None` for no retries, not a number as `max_retries` does:
+    any other value is not refused and turns retries off.
     The SDK's `http_referer` and `x_open_router_title` set what `app_url` and
     `app_title` set, so they raise `ValueError` too, directly or in a nested
     `model_kwargs`, whatever their value. With a `client` in `model_args`,
@@ -418,6 +424,15 @@ def get_llm(model_name: ModelNames,
                     fields[key] = value
                 else:
                     model_kwargs[key] = value
+            # ChatOpenRouter reads no timeout as "use the HTTP client's", which
+            # is httpx's 5 seconds. OpenRouter often sends nothing until the
+            # model starts to answer, which takes longer, and the SDK sends a
+            # request that timed out again. A `timeout_ms` of the caller's wins
+            # over this field, and a client of theirs ignores it.
+            timeout = fields.pop('timeout', fields.pop('request_timeout', None))
+            if timeout is None and fields.get('client') is None:
+                timeout = _OPENROUTER_TIMEOUT_MS
+            fields['request_timeout'] = timeout
             llm = ChatOpenRouter(
                 model = model_name_str,
                 api_key=api_key,

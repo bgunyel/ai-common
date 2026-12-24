@@ -34,6 +34,14 @@ import asyncpg
 import psycopg
 import pytest
 from asyncpg.exceptions import PostgresError
+from fake_db import (
+    FAKE_HOST,
+    FAKE_PASSWORD,
+    FAKE_PORT,
+    FAKE_TARGET,
+    FAKE_URL,
+    FAKE_USER,
+)
 from sqlalchemy.exc import (
     DataError,
     DBAPIError,
@@ -44,7 +52,6 @@ from sqlalchemy.exc import (
     StatementError,
 )
 
-from fake_db import FAKE_HOST, FAKE_PASSWORD, FAKE_PORT, FAKE_TARGET, FAKE_URL, FAKE_USER
 from ai_common.call_log import engine as engine_module
 from ai_common.call_log.engine import (
     engine_url,

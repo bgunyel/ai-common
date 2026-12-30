@@ -21,6 +21,7 @@ from ai_common import SearchQuery
 from ai_common.components import QueryWriter
 from ai_common.enums import LlmServers, ModelNames
 from openai_stream import event_stream
+from refusal_shapes import ANSWER, EMPTY, NO_FINAL_ANSWER, ROWS, output
 
 _QUERIES = [
     {'search_query': 'agentic RAG survey', 'aspect': 'overview', 'rationale': 'to start broad'},
@@ -304,6 +305,23 @@ def test_a_response_without_text_does_not_parse(server, transport, output):
 
     with pytest.raises(json.JSONDecodeError):
         _generate(server, 'OpenAI', **transport)
+
+
+@pytest.mark.parametrize('items, expected', ROWS)
+@pytest.mark.parametrize('transport', _TRANSPORTS)
+def test_a_refusal_or_an_empty_message_reads_the_same_streamed(server, transport, items, expected):
+    server.response = _openai_response(*output(items, _ANSWER, _COMMENTARY))
+
+    if expected == ANSWER:
+        _assert_queries_and_usage(_generate(server, 'OpenAI', **transport))
+    elif expected == EMPTY:
+        with pytest.raises(json.JSONDecodeError):
+            _generate(server, 'OpenAI', **transport)
+    else:
+        assert expected == NO_FINAL_ANSWER
+        # The message is matched because a `JSONDecodeError` is a `ValueError` too.
+        with pytest.raises(ValueError, match=f'{re.escape(ModelNames.GPT_5_1.value)}.*no final answer'):
+            _generate(server, 'OpenAI', **transport)
 
 
 def test_a_response_with_no_output_does_not_parse(server):

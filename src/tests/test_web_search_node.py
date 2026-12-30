@@ -26,6 +26,7 @@ from ai_common import CfgBase, SearchQuery, TavilySearchCategory, TavilySearchDe
 from ai_common.components import WebSearchNode
 from ai_common.enums import LlmServers, ModelNames
 from openai_stream import event_stream
+from refusal_shapes import ANSWER, EMPTY, NO_FINAL_ANSWER, ROWS, output
 
 _TOPIC = 'agentic RAG'
 _SUMMARY = 'Agentic RAG lets the model decide what to retrieve.'
@@ -428,6 +429,21 @@ def test_a_response_without_text_gives_an_empty_summary(server, transport, outpu
     result = _summarize(server, 'OpenAI', _READ_SOURCE, **transport)
 
     assert result == {**_SUMMARIZED, 'content': ''}
+
+
+@pytest.mark.parametrize('items, expected', ROWS)
+@pytest.mark.parametrize('transport', _TRANSPORTS)
+def test_a_refusal_or_an_empty_message_reads_the_same_streamed(server, transport, items, expected):
+    server.response = _openai_response(output=output(items, _SUMMARY, _COMMENTARY))
+
+    if expected == NO_FINAL_ANSWER:
+        with pytest.raises(ValueError, match=f'{re.escape(ModelNames.GPT_5_1.value)}.*no final answer'):
+            _summarize(server, 'OpenAI', _READ_SOURCE, **transport)
+        return
+
+    result = _summarize(server, 'OpenAI', _READ_SOURCE, **transport)
+
+    assert result == {**_SUMMARIZED, 'content': {ANSWER: _SUMMARY, EMPTY: ''}[expected]}
 
 
 def test_missing_usage_is_reported_before_a_missing_final_answer(server):

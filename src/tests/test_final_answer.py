@@ -26,6 +26,16 @@ def test_blocks_without_an_id_do_not_share_a_phase():
     assert final_answer_text(message, 'a-model') == 'answer'
 
 
+def test_a_marker_gives_no_phase_to_a_block_without_an_id():
+    message = AIMessage(content=[
+        {'type': 'text', 'text': '', 'phase': 'commentary'},
+        {'type': 'refusal', 'refusal': 'no'},
+        {'type': 'text', 'text': 'answer'},
+    ])
+
+    assert final_answer_text(message, 'a-model') == 'answer'
+
+
 def test_a_block_with_a_phase_keeps_it_when_another_has_the_same_id():
     message = AIMessage(content=[
         {'type': 'text', 'text': 'commentary', 'phase': 'commentary', 'id': 'msg_1'},

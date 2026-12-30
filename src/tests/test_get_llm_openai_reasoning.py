@@ -6,15 +6,17 @@ effort, because the Responses API has no such argument. A setting is dropped
 without a warning. `reasoning` and `reasoning_effort` set one thing, so
 both together are refused, and so is either one inside a nested
 `model_kwargs`. A model that is called sends its request to a stubbed
-transport. Nothing is sent to OpenAI.
+transport. Nothing is sent to OpenAI. Models of other providers are only
+built, to show that these two refusals do not reach them.
 """
 import copy
 import json
 import logging
+import warnings
 
 import httpx
 import pytest
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from ai_common.enums import LlmServers, ModelNames
 from ai_common.llm import get_llm
@@ -179,6 +181,42 @@ def test_a_refusal_leaves_model_args_unchanged(model_args):
     _refusal(passed)
 
     assert passed == model_args
+
+
+# The nested key is `reasoning`, because `ChatGroq` itself refuses a nested
+# `reasoning_effort`.
+@pytest.mark.parametrize(
+    'model_name, model_provider',
+    [
+        (ModelNames.GPT_5_1, LlmServers.ANTHROPIC),
+        (ModelNames.GEMINI_3_1_FLASH_LITE, LlmServers.GOOGLE),
+        (ModelNames.GPT_OSS_120B, LlmServers.GROQ),
+        (ModelNames.GPT_OSS_120B, LlmServers.OLLAMA),
+    ],
+)
+@pytest.mark.parametrize(
+    'model_args',
+    [{'reasoning': 'low', 'reasoning_effort': 'low'}, {'model_kwargs': {'reasoning': None}}],
+)
+def test_the_openai_refusals_do_not_reach_other_providers(model_name, model_provider, model_args):
+    with warnings.catch_warnings():
+        # Anthropic and Groq warn as they move a direct `reasoning` into
+        # `model_kwargs`. A mark cannot override this module's `error` filter.
+        warnings.filterwarnings('ignore', message='.*is not default parameter')
+        get_llm(model_name=model_name, model_provider=model_provider, api_key=SecretStr('sk-test'), model_args=model_args)
+
+
+# OpenRouter refuses the pair and a nested `reasoning_effort` in the same words,
+# so only a nested `reasoning` shows that the check does not run there. Its error
+# is `ChatOpenRouter`'s own, as `get_llm` always sets a `reasoning` there.
+def test_openrouter_keeps_its_own_error_for_a_nested_reasoning():
+    with pytest.raises(ValidationError, match='Found reasoning supplied twice'):
+        get_llm(
+            model_name=ModelNames.DEEPSEEK_V_3_2,
+            model_provider=LlmServers.OPENROUTER,
+            api_key=SecretStr('sk-test'),
+            model_args={'model_kwargs': {'reasoning': None}},
+        )
 
 
 @pytest.mark.parametrize('model_args', _WITHOUT_EFFORT + _EFFORT_NONE + [{'reasoning_effort': 'high'}])

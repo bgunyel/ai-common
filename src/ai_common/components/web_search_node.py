@@ -10,6 +10,7 @@ from ai_common import (
     get_llm,
     NodeBase,
 )
+from ai_common.components._final_answer import final_answer_text
 
 
 SUMMARIZER_INSTRUCTIONS = """
@@ -67,6 +68,8 @@ class WebSearchNode:
         Summarize one source for the topic, and count the tokens that took.
 
         A source without raw content keeps its own content, without a call to the model.
+        Commentary that the model sends before its final answer is not part of the
+        summary. On OpenAI that needs `langchain-openai` 1.1.12 or later.
 
         Call it in one event loop only: see the class docstring.
         """
@@ -83,7 +86,7 @@ class WebSearchNode:
                 'input_tokens': summary.usage_metadata['input_tokens'],
                 'output_tokens': summary.usage_metadata['output_tokens'],
             }
-            content = summary.text
+            content = final_answer_text(summary, self.model_name.value)
         else:
             content = source_dict['content']
             token_usage = {

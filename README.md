@@ -661,6 +661,11 @@ between models, so a new instance can meet the previous loop's connection. The
 call then raises that error, or a retry hides it: the request is sent a second
 time, and the provider could bill for both.
 
+Both components read the model's final answer and leave out the commentary that an
+OpenAI response can hold before it. That needs `langchain-openai` 1.1.12 or later.
+This package also accepts older releases, which drop the mark that tells the two
+apart, so commentary is read as part of the answer.
+
 ### QueryWriter
 
 Generates targeted web-search queries for a topic.
@@ -680,6 +685,11 @@ result = await query_writer.generate_queries(topic="agentic RAG", number_of_quer
 `token_usage` holds the `input_tokens` and `output_tokens` that LangChain reads
 from the provider's response. When LangChain reads no token usage from the
 response, `generate_queries()` raises a `ValueError`.
+
+The queries are read from the model's final answer. An OpenAI response can hold
+commentary before it, which is not read, though its tokens are counted. When a
+response has text and none of it is a final answer, `generate_queries()` raises a
+`ValueError`.
 
 > Note: the graph-style `run(state, config)` method is a work in progress and
 > currently raises `NotImplementedError`; use `generate_queries(...)` for now.
@@ -716,11 +726,12 @@ result = await graph.ainvoke(state, config)  # a dict of the state's fields
 
 There is no synchronous entry point: `run()` raises `NotImplementedError`.
 
-A summary is the text of the model's answer. A source whose `raw_content` is
-`None` keeps the search's own `content`, without a call to the model.
-`state.token_usage` grows by the counts that LangChain reads from the responses,
-and when LangChain reads no token usage from one of them, `run_async()` raises a
-`ValueError`.
+A summary is the text of the model's final answer: commentary that an OpenAI
+response holds before it is left out. A source whose `raw_content` is `None` keeps
+the search's own `content`, without a call to the model. `state.token_usage` grows
+by the counts that LangChain reads from the responses. `run_async()` raises a
+`ValueError` when LangChain reads no token usage from one of them, or when one has
+text and none of it is a final answer.
 
 Both components read runtime search settings (category, depth, days back,
 max results per query, etc.) from a `Configuration` object resolved via

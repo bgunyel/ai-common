@@ -7,6 +7,7 @@ from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel
 
 from ai_common import get_config_from_runnable, get_llm, NodeBase, SearchQuery
+from ai_common.components._final_answer import final_answer_text
 
 QUERY_WRITER_INSTRUCTIONS = """
 <Goal>
@@ -115,6 +116,8 @@ class QueryWriter:
         Ask the model for search queries about the topic.
 
         Returns the queries as `search_queries` and the call's `token_usage`.
+        Commentary that the model sends before its final answer is not read. On
+        OpenAI that needs `langchain-openai` 1.1.12 or later.
 
         Call it in one event loop only: see the class docstring.
         """
@@ -129,7 +132,7 @@ class QueryWriter:
             'output_tokens': results.usage_metadata['output_tokens'],
         }
 
-        json_dict = json.loads(results.text)
+        json_dict = json.loads(final_answer_text(results, self.model_name.value))
         search_queries = [SearchQuery(**q) for q in json_dict['queries']]
 
         return {

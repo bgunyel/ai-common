@@ -25,6 +25,7 @@ _QUERIES = [
     {'search_query': 'agentic RAG benchmarks', 'aspect': 'evaluation', 'rationale': 'to compare'},
 ]
 _ANSWER = json.dumps({'queries': _QUERIES})
+_COMMENTARY = 'I will write two queries.'
 
 # Different numbers, so that one count given for the other shows.
 _INPUT_TOKENS = 321
@@ -51,26 +52,40 @@ def _openrouter_response():
     }
 
 
-def _openai_response(with_reasoning=False):
-    reasoning = {
-        'type': 'reasoning',
-        'id': 'rs_1',
-        'summary': [{'type': 'summary_text', 'text': 'Thinking about the queries.'}],
-    }
-    message = {
+_REASONING_ITEM = {
+    'type': 'reasoning',
+    'id': 'rs_1',
+    'summary': [{'type': 'summary_text', 'text': 'Thinking about the queries.'}],
+}
+
+
+def _message_item(*texts, phase=None):
+    """One message of an OpenAI response, with a text block for each of `texts`."""
+    item = {
         'type': 'message',
         'id': 'msg_1',
         'role': 'assistant',
         'status': 'completed',
-        'content': [{'type': 'output_text', 'text': _ANSWER, 'annotations': []}],
+        'content': [{'type': 'output_text', 'text': text, 'annotations': []} for text in texts],
     }
+    return item if phase is None else {**item, 'phase': phase}
+
+
+_REFUSAL_ITEM = {
+    **_message_item(phase='final_answer'),
+    'content': [{'type': 'refusal', 'refusal': 'I cannot help with that.'}],
+}
+
+
+def _openai_response(*output):
+    """An OpenAI response holding `output`, or the answer alone when that is left out."""
     return {
         'id': 'resp_1',
         'object': 'response',
         'created_at': 0,
         'status': 'completed',
         'model': 'gpt-5.1',
-        'output': [reasoning, message] if with_reasoning else [message],
+        'output': list(output) or [_message_item(_ANSWER)],
         'parallel_tool_calls': True,
         'tool_choice': 'auto',
         'tools': [],
@@ -190,7 +205,7 @@ def test_usage_is_read_when_the_response_names_another_model(server, provider):
 
 
 def test_reasoning_before_the_text_is_left_out(server):
-    server.response = _openai_response(with_reasoning=True)
+    server.response = _openai_response(_REASONING_ITEM, _message_item(_ANSWER))
 
     _assert_queries_and_usage(_generate(server, 'OpenAI'))
 
@@ -203,3 +218,67 @@ def test_a_response_without_usage_is_refused(server, provider):
 
     with pytest.raises(ValueError, match=f'{re.escape(model_name.value)}.*no token usage'):
         _generate(server, provider)
+
+
+_HALVES = (_ANSWER[:20], _ANSWER[20:])
+
+
+@pytest.mark.parametrize('output', [
+    [
+        _message_item(_COMMENTARY, phase='commentary'),
+        _message_item(_ANSWER, phase='final_answer'),
+    ],
+    [
+        _REASONING_ITEM,
+        _message_item(_COMMENTARY, phase='commentary'),
+        _message_item(_ANSWER, phase='final_answer'),
+    ],
+    [
+        _message_item(_COMMENTARY, phase='a_phase_added_later'),
+        _message_item(_ANSWER, phase='final_answer'),
+    ],
+    [_message_item(*_HALVES, phase='final_answer')],
+    [_message_item(*_HALVES)],
+], ids=['commentary', 'reasoning, commentary', 'unknown phase', 'split final answer',
+        'split answer without a phase'])
+def test_reads_the_queries_from_the_final_answer(server, output):
+    server.response = _openai_response(*output)
+
+    _assert_queries_and_usage(_generate(server, 'OpenAI'))
+
+
+# The second commentary would parse, and give queries.
+@pytest.mark.parametrize('commentary', [_COMMENTARY, _ANSWER], ids=['plain text', 'valid JSON'])
+def test_a_response_with_commentary_and_no_final_answer_is_refused(server, commentary):
+    server.response = _openai_response(_message_item(commentary, phase='commentary'))
+
+    # The message is matched because a `JSONDecodeError` is a `ValueError` too.
+    with pytest.raises(ValueError, match=f'{re.escape(ModelNames.GPT_5_1.value)}.*no final answer'):
+        _generate(server, 'OpenAI')
+
+
+@pytest.mark.parametrize('output', [
+    [_message_item()],
+    [_REASONING_ITEM],
+    [_REFUSAL_ITEM],
+], ids=['an empty message', 'only reasoning', 'only a refusal'])
+def test_a_response_without_text_does_not_parse(server, output):
+    server.response = _openai_response(*output)
+
+    with pytest.raises(json.JSONDecodeError):
+        _generate(server, 'OpenAI')
+
+
+def test_a_response_with_no_output_does_not_parse(server):
+    server.response = {**_openai_response(), 'output': []}
+
+    with pytest.raises(json.JSONDecodeError):
+        _generate(server, 'OpenAI')
+
+
+def test_missing_usage_is_reported_before_a_missing_final_answer(server):
+    server.response = _openai_response(_message_item(_COMMENTARY, phase='commentary'))
+    del server.response['usage']
+
+    with pytest.raises(ValueError, match='no token usage'):
+        _generate(server, 'OpenAI')

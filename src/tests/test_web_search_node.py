@@ -28,6 +28,7 @@ _TOPIC = 'agentic RAG'
 _SUMMARY = 'Agentic RAG lets the model decide what to retrieve.'
 _SECOND_SUMMARY = 'A reranker orders what was retrieved.'
 _REASONING = 'Thinking about the source.'
+_COMMENTARY = 'I will summarize the source.'
 
 # Different numbers, so that one count given for the other shows.
 _INPUT_TOKENS = 321
@@ -98,26 +99,43 @@ def _openrouter_response():
     }
 
 
-def _openai_response(summary=_SUMMARY, input_tokens=_INPUT_TOKENS, output_tokens=_OUTPUT_TOKENS):
-    reasoning = {
-        'type': 'reasoning',
-        'id': 'rs_1',
-        'summary': [{'type': 'summary_text', 'text': _REASONING}],
-    }
-    message = {
+_REASONING_ITEM = {
+    'type': 'reasoning',
+    'id': 'rs_1',
+    'summary': [{'type': 'summary_text', 'text': _REASONING}],
+}
+
+
+def _message_item(*texts, phase=None):
+    """One message of an OpenAI response, with a text block for each of `texts`."""
+    item = {
         'type': 'message',
         'id': 'msg_1',
         'role': 'assistant',
         'status': 'completed',
-        'content': [{'type': 'output_text', 'text': summary, 'annotations': []}],
+        'content': [{'type': 'output_text', 'text': text, 'annotations': []} for text in texts],
     }
+    return item if phase is None else {**item, 'phase': phase}
+
+
+_REFUSAL_ITEM = {
+    **_message_item(phase='final_answer'),
+    'content': [{'type': 'refusal', 'refusal': 'I cannot help with that.'}],
+}
+
+
+def _openai_response(summary=_SUMMARY, input_tokens=_INPUT_TOKENS, output_tokens=_OUTPUT_TOKENS,
+                     output=None):
+    """An OpenAI response holding `output`, or reasoning and `summary` without one."""
+    if output is None:
+        output = [_REASONING_ITEM, _message_item(summary)]
     return {
         'id': 'resp_1',
         'object': 'response',
         'created_at': 0,
         'status': 'completed',
         'model': 'gpt-5.1',
-        'output': [reasoning, message],
+        'output': output,
         'parallel_tool_calls': True,
         'tool_choice': 'auto',
         'tools': [],
@@ -279,6 +297,60 @@ def test_a_response_without_usage_is_refused(server, provider):
         _summarize(server, provider, _READ_SOURCE)
 
 
+_HALVES = (_SUMMARY[:20], _SUMMARY[20:])
+
+
+@pytest.mark.parametrize('output', [
+    [
+        _message_item(_COMMENTARY, phase='commentary'),
+        _message_item(_SUMMARY, phase='final_answer'),
+    ],
+    [
+        _REASONING_ITEM,
+        _message_item(_COMMENTARY, phase='commentary'),
+        _message_item(_SUMMARY, phase='final_answer'),
+    ],
+    [
+        _message_item(_COMMENTARY, phase='a_phase_added_later'),
+        _message_item(_SUMMARY, phase='final_answer'),
+    ],
+    [_message_item(*_HALVES, phase='final_answer')],
+    [_message_item(*_HALVES)],
+], ids=['commentary', 'reasoning, commentary', 'unknown phase', 'split final answer',
+        'split answer without a phase'])
+def test_the_summary_is_the_final_answer(server, output):
+    server.response = _openai_response(output=output)
+
+    assert _summarize(server, 'OpenAI', _READ_SOURCE) == _SUMMARIZED
+
+
+def test_a_response_with_commentary_and_no_final_answer_is_refused(server):
+    server.response = _openai_response(output=[_message_item(_COMMENTARY, phase='commentary')])
+
+    with pytest.raises(ValueError, match=f'{re.escape(ModelNames.GPT_5_1.value)}.*no final answer'):
+        _summarize(server, 'OpenAI', _READ_SOURCE)
+
+
+@pytest.mark.parametrize('output', [
+    [],
+    [_message_item()],
+    [_REASONING_ITEM],
+    [_REFUSAL_ITEM],
+], ids=['no output', 'an empty message', 'only reasoning', 'only a refusal'])
+def test_a_response_without_text_gives_an_empty_summary(server, output):
+    server.response = _openai_response(output=output)
+
+    assert _summarize(server, 'OpenAI', _READ_SOURCE) == {**_SUMMARIZED, 'content': ''}
+
+
+def test_missing_usage_is_reported_before_a_missing_final_answer(server):
+    server.response = _openai_response(output=[_message_item(_COMMENTARY, phase='commentary')])
+    del server.response['usage']
+
+    with pytest.raises(ValueError, match='no token usage'):
+        _summarize(server, 'OpenAI', _READ_SOURCE)
+
+
 def test_a_source_without_raw_content_keeps_its_own_content(server):
     result = _summarize(server, 'OpenAI', _UNREAD_SOURCE)
 
@@ -351,6 +423,31 @@ def test_run_async_keeps_each_summary_as_text_and_adds_up_the_token_usage(server
     for request in server.requests:
         [message] = _PROVIDERS['OpenAI'].messages(request)
         assert _TOPIC in message['content']
+
+
+def test_run_async_keeps_no_commentary(server):
+    server.response = _openai_response(output=[
+        _message_item(_COMMENTARY, phase='commentary'),
+        _message_item(_SUMMARY, phase='final_answer'),
+    ])
+
+    state = _search(server, _SOURCES)
+
+    assert state.unique_sources['https://read.example']['content'] == _SUMMARY
+    assert _COMMENTARY not in str(state.unique_sources)
+    assert _COMMENTARY not in state.source_str
+
+
+def test_run_async_fails_when_one_response_of_two_has_no_final_answer(server):
+    def answer(request):
+        if _asks_about_the_second_source(request):
+            return _openai_response(output=[_message_item(_COMMENTARY, phase='commentary')])
+        return _openai_response()
+
+    server.response = answer
+
+    with pytest.raises(ValueError, match=f'{re.escape(ModelNames.GPT_5_1.value)}.*no final answer'):
+        _search(server, _SOURCES)
 
 
 def test_run_async_fails_when_one_response_of_two_has_no_usage(server):

@@ -35,6 +35,15 @@ Include all necessary information related with the topic in your summary.
 
 
 class WebSearchNode:
+    """
+    Searches the web for a state's queries and summarizes each source with an LLM.
+
+    An instance belongs to one event loop: call `run_async()` and
+    `summarize_source()` only from the loop that it was first used in. The
+    model's and Tavily's HTTP clients keep connections open in that loop, and a
+    call from another one can raise `RuntimeError: Event loop is closed`.
+    Several `asyncio.run(...)` calls need a new instance each.
+    """
     def __init__(self,
                  web_search_api_key: SecretStr,
                  model_params: dict[str, Any],
@@ -51,6 +60,13 @@ class WebSearchNode:
 
 
     async def summarize_source(self, topic: str, source_dict: dict[str, Any]) -> dict[str, Any]:
+        """
+        Summarize one source for the topic, and count the tokens that took.
+
+        A source without raw content keeps its own content, without a call to the model.
+
+        Call it in one event loop only: see the class docstring.
+        """
         max_length = 102_400  # 100K
 
         if source_dict['raw_content'] is not None:
@@ -78,10 +94,19 @@ class WebSearchNode:
         }
 
     def run(self, state: BaseModel, config: RunnableConfig) -> BaseModel:
-        event_loop = asyncio.new_event_loop()
-        state = event_loop.run_until_complete(self.run_async(state=state, config=config))
-        event_loop.close()
-        return state
+        """
+        Not supported: use `run_async()`.
+
+        Await it, or register it as the graph node and start the graph with
+        `ainvoke()`.
+
+        Raises:
+            NotImplementedError: On every call.
+        """
+        raise NotImplementedError(
+            'WebSearchNode.run() is not supported. Use run_async(): await it, or register it '
+            'as the graph node and start the graph with ainvoke().'
+        )
 
 
     async def run_async(self, state: BaseModel, config: RunnableConfig) -> BaseModel:
@@ -111,6 +136,7 @@ class WebSearchNode:
             The method uses the configured search parameters (category, days back,
             max tokens per source, max results per query) to control search behavior.
             Each source is summarized using the base LLM with truncated content (max 100K chars).
+            Call it in one event loop only: see the class docstring.
         """
         if not hasattr(state, 'search_queries'):
             raise AttributeError("State must have a 'search_queries' attribute")

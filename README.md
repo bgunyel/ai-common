@@ -661,6 +661,11 @@ between models, so a new instance can meet the previous loop's connection. The
 call then raises that error, or a retry hides it: the request is sent a second
 time, and the provider could bill for both.
 
+Both components read the model's final answer and leave out the commentary that an
+OpenAI response can hold before it. That needs `langchain-openai` 1.1.12 or later.
+This package also accepts older releases, which drop the mark that tells the two
+apart, so commentary is read as part of the answer.
+
 ### QueryWriter
 
 Generates targeted web-search queries for a topic.

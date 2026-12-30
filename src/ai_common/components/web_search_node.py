@@ -68,7 +68,8 @@ class WebSearchNode:
         Summarize one source for the topic, and count the tokens that took.
 
         A source without raw content keeps its own content, without a call to the model.
-        Commentary that the model sends before its final answer is not part of the summary.
+        Commentary that the model sends before its final answer is not part of the
+        summary. On OpenAI that needs `langchain-openai` 1.1.12 or later.
 
         Call it in one event loop only: see the class docstring.
         """

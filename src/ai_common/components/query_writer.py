@@ -116,7 +116,8 @@ class QueryWriter:
         Ask the model for search queries about the topic.
 
         Returns the queries as `search_queries` and the call's `token_usage`.
-        Commentary that the model sends before its final answer is not read.
+        Commentary that the model sends before its final answer is not read. On
+        OpenAI that needs `langchain-openai` 1.1.12 or later.
 
         Call it in one event loop only: see the class docstring.
         """

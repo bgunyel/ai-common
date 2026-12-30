@@ -9,7 +9,8 @@ def final_answer_text(message: AIMessage, model_name: str) -> str:
     which LangChain keeps on the message's text blocks and `AIMessage.text`
     ignores. The text blocks whose `phase` is missing or `final_answer` are
     joined, and every other `phase` is skipped, one added later among them: the
-    rule that the `openai` SDK uses for structured output.
+    rule that the `openai` SDK uses for structured output. `langchain-openai`
+    keeps the `phase` from 1.1.12 on; with an older release every block is read.
 
     A message without text gives an empty string.
 
@@ -19,10 +20,11 @@ def final_answer_text(message: AIMessage, model_name: str) -> str:
     if isinstance(message.content, str):
         return message.content
 
-    # A block is a string or a dict. The dicts that hold text are of type `text`.
+    # The blocks that `AIMessage.text` reads.
     text_blocks = [
         block for block in message.content
-        if isinstance(block, str) or block.get('type') == 'text'
+        if isinstance(block, str)
+        or (block.get('type') == 'text' and isinstance(block.get('text'), str))
     ]
     answer_blocks = [
         block for block in text_blocks

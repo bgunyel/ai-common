@@ -186,10 +186,13 @@ to a `reasoning={"effort": ..., "summary": "auto"}` block.
 
 A reasoning setting is optional. `temperature` and `top_p` (unsupported with
 reasoning) are dropped, without an error, unless the effort is `"none"`; a missing
-effort drops them too. To keep them, pass `reasoning_effort: "none"`, even on a
-model whose own default is `"none"`. With a `reasoning` key in `model_args`, even
-`reasoning: None`, `reasoning_effort` does not keep them: put `"effort": "none"`
-in the `reasoning` block and leave `reasoning_effort` out.
+effort drops them too. To keep them, pass `reasoning_effort: "none"` or a
+`reasoning` block with `"effort": "none"`, even on a model whose own default is
+`"none"`.
+
+`reasoning` and `reasoning_effort` together raise a `ValueError`, even when one
+is `None`. Either key in a nested `model_kwargs` raises one too, whatever its
+value: pass it directly in `model_args`.
 
 A `logprobs` given directly in `model_args` is always dropped, at every effort
 and without an error, so a caller who asks for it gets none: the Responses API has

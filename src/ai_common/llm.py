@@ -101,6 +101,10 @@ MODEL_NAME_ALIAS_DICT = {
 # milliseconds, when the caller sets no timeout.
 _OPENROUTER_TIMEOUT_MS = 120_000
 
+# The `model_args` keys that set the reasoning on OpenAI. `reasoning_effort` is
+# `get_llm`'s own, and becomes the `reasoning` block.
+_OPENAI_REASONING_KEYS = ('reasoning', 'reasoning_effort')
+
 # `model_args` keys the OpenRouter branch refuses, each with the `get_llm`
 # parameter that sets the same thing.
 _OPENROUTER_KEYS_WITH_A_PARAMETER = {
@@ -182,6 +186,21 @@ def _check_openrouter_retries(value: Any, where: str, own_client: bool) -> None:
     if not own_client:
         message += ' For a number, pass `max_retries` directly in model_args instead.'
     raise ValueError(message)
+
+
+def _check_openai_reasoning_keys(model_args: dict[str, Any]) -> None:
+    """Raise `ValueError` for a reasoning setting given twice, or nested.
+
+    The two keys set one thing, and the OpenAI branch reads only a direct one to
+    decide what to drop. The keys count, not the values: a `None` is given too.
+    """
+    direct = [key for key in model_args if key in _OPENAI_REASONING_KEYS]
+    nested = [key for key in model_args.get('model_kwargs') or {} if key in _OPENAI_REASONING_KEYS]
+    given = [*(f"'{key}'" for key in direct), *(f"'{key}' in its 'model_kwargs'" for key in nested)]
+    if len(given) > 1:
+        raise ValueError(f"model_args sets one thing twice, with {given[0]} and with {given[1]}: pass only one of them.")
+    if nested:
+        raise ValueError(f"model_args holds '{nested[0]}' in its 'model_kwargs': pass it directly in model_args instead.")
 
 
 def load_ollama_model(model_name: str, ollama_url: str) -> None:
@@ -286,10 +305,11 @@ def get_llm(model_name: ModelNames,
     in both places raises `ValueError`, even with equal values.
     On OpenAI a reasoning setting is optional. `temperature` and `top_p` are
     dropped, without an error, unless the effort is `"none"`; a missing effort
-    drops them too. To keep them, pass `reasoning_effort: "none"`, even on a
-    model whose own default is `"none"`. With a `reasoning` key in `model_args`,
-    even `reasoning: None`, `reasoning_effort` does not keep them: put
-    `"effort": "none"` in the `reasoning` block and leave `reasoning_effort` out.
+    drops them too. To keep them, pass `reasoning_effort: "none"` or a
+    `reasoning` block with `"effort": "none"`, even on a model whose own default
+    is `"none"`. `reasoning` and `reasoning_effort` together raise a
+    `ValueError`, even when one is `None`. Either key in a nested `model_kwargs`
+    raises one too, whatever its value: pass it directly in `model_args`.
     A `logprobs` given directly in `model_args` is always dropped on OpenAI, at
     every effort and without an error, so a caller who asks for it gets none: the
     Responses API, which is used here, has no such argument.
@@ -357,8 +377,9 @@ def get_llm(model_name: ModelNames,
                 **model_args,
             )
         case LlmServers.OPENAI:
+            _check_openai_reasoning_keys(model_args)
 
-            if ('reasoning' not in model_args.keys()) and ('reasoning_effort' in model_args.keys()):
+            if 'reasoning_effort' in model_args:
                 model_args['reasoning'] = {
                     'effort': model_args.pop('reasoning_effort'),
                     'summary': 'auto',

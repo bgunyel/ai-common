@@ -101,8 +101,8 @@ MODEL_NAME_ALIAS_DICT = {
 # milliseconds, when the caller sets no timeout.
 _OPENROUTER_TIMEOUT_MS = 120_000
 
-# The `model_args` keys that set the reasoning on OpenAI. `reasoning_effort` is
-# `get_llm`'s own, and becomes the `reasoning` block.
+# The two `model_args` keys that the OpenAI branch reads as the reasoning
+# setting. It turns `reasoning_effort` into the `reasoning` block.
 _OPENAI_REASONING_KEYS = ('reasoning', 'reasoning_effort')
 
 # `model_args` keys the OpenRouter branch refuses, each with the `get_llm`

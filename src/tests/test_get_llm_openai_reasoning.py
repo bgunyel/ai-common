@@ -212,19 +212,13 @@ def _call(model_args):
     return requests
 
 
-def test_a_call_with_effort_none_sends_temperature_and_top_p_without_logprobs():
-    [request] = _call({'reasoning_effort': 'none'} | _SAMPLING)
-
-    assert (request['temperature'], request['top_p']) == (1, 0.9)
-    assert 'logprobs' not in request
-
-
 @pytest.mark.parametrize('model_args', _EFFORT_NONE)
-def test_a_call_with_effort_none_sends_it_with_temperature_and_top_p(model_args):
+def test_a_call_with_effort_none_sends_temperature_and_top_p_without_logprobs(model_args):
     [request] = _call(model_args | _SAMPLING)
 
     assert request['reasoning']['effort'] == 'none'
     assert (request['temperature'], request['top_p']) == (1, 0.9)
+    assert 'logprobs' not in request
 
 
 def test_a_call_with_effort_high_sends_neither_temperature_nor_top_p():

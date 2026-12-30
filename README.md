@@ -306,7 +306,9 @@ either, or with `None`, `get_llm` uses 120 seconds, because OpenRouter often
 sends nothing until the model starts to answer. A request that is cut off is
 sent again, as far as `max_retries` allows. `retries` takes the SDK's
 `RetryConfig` (from `openrouter.utils`), or `None` for no retries, not a number
-as `max_retries` does: any other value is not refused and turns retries off.
+as `max_retries` does: any other value raises a `ValueError`, directly or in
+`model_kwargs`. The one exception is the SDK's `UNSET`, which the SDK reads as
+not given.
 
 A `max_retries` of 0 or below means no retries. A positive value is not a count
 of retries: each unit allows about 150 seconds of retrying. A `client` of your

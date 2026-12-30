@@ -158,3 +158,27 @@ def test_retries_of_none_sends_one_request(own_client, call):
             _CALLS[call](llm)
 
         assert len(server.requests) == 1
+
+
+@pytest.mark.parametrize('call', _CALLS)
+@pytest.mark.parametrize('own_client', [False, True], ids=['no client', 'own client'])
+def test_retries_of_a_retry_config_sends_the_request_again(own_client, call):
+    # Waits of at most 10 ms, and no more once half a second is over.
+    retry_config = RetryConfig(
+        strategy='backoff',
+        backoff=BackoffStrategy(initial_interval=1, max_interval=10, exponent=1.5, max_elapsed_time=500),
+        retry_connection_errors=False,
+    )
+    with _serve(500) as server:
+        if own_client:
+            # A client that does not retry by itself.
+            model_args = {'client': openrouter.OpenRouter(api_key='sk-or-test', server_url=server.url, retry_config=None)}
+        else:
+            # Its client retries for much longer than the time limit.
+            model_args = {'base_url': server.url}
+        llm = _build(model_args | {'retries': retry_config})
+
+        with _time_limit(), pytest.raises(InternalServerResponseError):
+            _CALLS[call](llm)
+
+        assert len(server.requests) > 1

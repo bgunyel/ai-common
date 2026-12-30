@@ -21,7 +21,7 @@ from ai_common import SearchQuery
 from ai_common.components import QueryWriter
 from ai_common.enums import LlmServers, ModelNames
 from openai_stream import event_stream
-from refusal_shapes import ANSWER, EMPTY, NO_FINAL_ANSWER, ROWS, output
+from refusal_shapes import ANSWER, EMPTY, NO_FINAL_ANSWER, ROWS, response_output
 
 _QUERIES = [
     {'search_query': 'agentic RAG survey', 'aspect': 'overview', 'rationale': 'to start broad'},
@@ -309,8 +309,8 @@ def test_a_response_without_text_does_not_parse(server, transport, output):
 
 @pytest.mark.parametrize('items, expected', ROWS)
 @pytest.mark.parametrize('transport', _TRANSPORTS)
-def test_a_refusal_or_an_empty_message_reads_the_same_streamed(server, transport, items, expected):
-    server.response = _openai_response(*output(items, _ANSWER, _COMMENTARY))
+def test_each_row_of_issue_96_reads_the_same_streamed(server, transport, items, expected):
+    server.response = _openai_response(*response_output(items, _ANSWER, _COMMENTARY))
 
     if expected == ANSWER:
         _assert_queries_and_usage(_generate(server, 'OpenAI', **transport))

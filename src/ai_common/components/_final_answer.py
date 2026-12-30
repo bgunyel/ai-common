@@ -9,7 +9,7 @@ def _is_text(block: str | dict) -> bool:
 
 
 def _is_phase_marker(block: str | dict) -> bool:
-    """Whether the block only opens a streamed message, to give its `phase`."""
+    """Whether it is the empty block that a stream puts first in a message, for the `phase`."""
     return (
         _is_text(block) and not isinstance(block, str)
         and block['text'] == '' and 'phase' in block and not block.get('id')
@@ -18,10 +18,10 @@ def _is_phase_marker(block: str | dict) -> bool:
 
 def _phases_across_refusals(content: list) -> dict[str, str]:
     """
-    The `phase` of each marker that only refusals separate from its message's text.
+    The `phase` of each marker that only refusals, at least one, separate from a text.
 
-    By the `id` of that text. A refusal keeps the text after it from merging into
-    the marker, so the text has the `id` and the marker the `phase`.
+    Keyed by the `id` of that text. A refusal keeps the text after it from merging
+    into the marker, so the text has the `id` and the marker the `phase`.
     """
     phases = {}
     marker, refused = None, False
@@ -57,9 +57,10 @@ def final_answer_text(message: AIMessage, model_name: str) -> str:
     `phase` to the next text block only when that block has an `id` and no
     `phase`, and only refusals, at least one, stand between the two.
 
-    Known limit: in a streamed response, a commentary message that holds only a
-    refusal, followed directly by a message without a `phase`, looks like one
-    commentary message. The text of the second is then read as commentary.
+    Known limit: in a streamed response, a commentary message without text and a
+    message without a `phase` directly after it look like one commentary message
+    when a refusal, from either, stands before the second's text. That text is
+    then read as commentary.
 
     A message without text gives an empty string.
 

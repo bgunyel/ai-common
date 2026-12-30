@@ -1,7 +1,8 @@
-"""OpenAI responses that hold a refusal or an empty message, and what each must give.
+"""The responses of https://github.com/bgunyel/ai-common/issues/96, and what each must give.
 
-A response reads the same whether it is streamed or not. The numbers are those of
-the rows in https://github.com/bgunyel/ai-common/issues/96.
+Each must give the same whether it is streamed or not. The row numbers are the
+issue's, as are its `C`, `F` and `N`: a message with the `phase` `commentary`,
+with `final_answer`, and without one.
 """
 import pytest
 
@@ -53,7 +54,7 @@ ROWS = [
 ]
 
 
-def output(items, answer, commentary):
+def response_output(items, answer, commentary):
     """The `output` of a response that holds `items`, a row's.
 
     The text of a commentary message is `commentary`, and that of any other is

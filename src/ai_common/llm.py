@@ -142,6 +142,23 @@ _OPENROUTER_FIELD_BY_OTHER_KEY = {
 }
 
 
+def _check_openrouter_header_value(parameter: str, value: str) -> None:
+    """Raise `ValueError` if `value` cannot be sent as an HTTP header.
+
+    Other control characters, and a space or a tab inside the value, can be
+    sent, so they are not refused. `value` is not encoded or repaired.
+    """
+    if not value.isascii():
+        problem = 'has a non-ASCII character'
+    elif any(character in value for character in '\0\n\v\f\r'):
+        problem = 'has a NUL, a line break (LF or CR), a vertical tab or a form feed'
+    elif value != value.strip(' \t'):
+        problem = 'starts or ends with a space or a tab'
+    else:
+        return
+    raise ValueError(f'{parameter} {problem}, so it cannot be sent as an HTTP header.')
+
+
 def load_ollama_model(model_name: str, ollama_url: str) -> None:
     _check_and_pull_ollama_model(model_name=model_name, ollama_url=ollama_url)
     ollama_client = Client(host=ollama_url)
@@ -167,6 +184,15 @@ def get_llm(model_name: ModelNames,
     stays: `OPENROUTER_APP_URL` / `OPENROUTER_APP_TITLE` if set, otherwise
     LangChain's own value. An empty string sends no header. The SDK's variables
     below still apply to a setting that is not given.
+
+    Both are sent as HTTP headers, so on OpenRouter a string that cannot be one
+    raises a `ValueError` naming the parameter: one with a non-ASCII character,
+    with a NUL, LF, CR, vertical tab or form feed anywhere, or with a space or a
+    tab at the start or the end. Every other string is sent as written. Nothing
+    is encoded or stripped, so pass an ASCII title, and an international domain
+    name in its ASCII form. There is no such check with a `client` of the
+    caller's own, or on other providers, where the two have no effect. The
+    environment variables are not checked.
 
     The OpenRouter SDK reads three more variables itself:
     `OPENROUTER_HTTP_REFERER` (replaces the `HTTP-Referer` header),
@@ -416,6 +442,16 @@ def get_llm(model_name: ModelNames,
                 attribution['app_url'] = app_url
             if app_title is not None:
                 attribution['app_title'] = app_title
+            # A value that cannot be a header fails at the build or on every
+            # call, with an error that does not name the parameter. It is refused
+            # even where a header in `default_headers` would replace it. Neither
+            # parameter has an effect on a client of the caller's own. A value
+            # that is not a string is left to ChatOpenRouter, whose error names
+            # the field.
+            if model_args.get('client') is None:
+                for parameter, value in attribution.items():
+                    if isinstance(value, str):
+                        _check_openrouter_header_value(parameter, value)
             # ChatOpenRouter refuses its own fields inside `model_kwargs`. It
             # would move the other keys there itself, but with a warning for each.
             fields = {}

@@ -127,6 +127,17 @@ def test_what_is_sent_for_each_way_to_give_the_values(server, component_model, a
     assert _sent_headers(server, llm) == expected
 
 
+@pytest.mark.parametrize('parameter', ['app_url', 'app_title'])
+@pytest.mark.parametrize(
+    'value, problem',
+    [('Günlük', 'has a non-ASCII character'), ('mine\n', 'has a NUL, a line break')],
+    ids=['non-ASCII', 'newline at the end'],
+)
+def test_a_value_that_cannot_be_a_header_is_refused_at_the_build(server, component_model, parameter, value, problem):
+    with pytest.raises(ValueError, match=f'^{parameter} {problem}'):
+        component_model(_openrouter_params(server, **{parameter: value}))
+
+
 def test_model_params_is_not_changed(server, component_model):
     # One `model_params` may build both components, as in the README.
     model_params = _openrouter_params(server, app_url='https://mine.example', app_title='mine')

@@ -241,3 +241,21 @@ def test_the_callers_own_client_is_left_alone(server, sdk_variables, client_argu
     )
 
     assert headers == expected
+
+
+_HEADER_BY_PARAMETER = {'app_url': 'HTTP-Referer', 'app_title': 'X-Title'}
+
+# What `ChatOpenRouter` sends for a setting that is not given.
+_DEFAULTS = {'HTTP-Referer': 'https://docs.langchain.com', 'X-Title': 'LangChain'}
+
+
+@pytest.mark.parametrize('parameter', _HEADER_BY_PARAMETER)
+@pytest.mark.parametrize(
+    'value',
+    ['a b', 'a\tb', 'a\x01b', 'a\x7fb', '\x01mine\x7f', 'G%C3%BCnl%C3%BCk'],
+    ids=['inner space', 'inner tab', 'inner x01', 'inner x7f', 'x01 and x7f at the ends', 'percent-encoded'],
+)
+def test_a_value_that_can_be_a_header_is_sent_unchanged(server, parameter, value):
+    headers = _sent_headers(server, **{parameter: value})
+
+    assert headers == _DEFAULTS | {_HEADER_BY_PARAMETER[parameter]: value}

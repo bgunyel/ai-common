@@ -327,6 +327,19 @@ spend to. Leave them out and `ChatOpenRouter` keeps its own defaults:
 those variables, and an empty string sends no header at all. The SDK's
 variables below still apply to a setting you leave out.
 
+Because `app_url` and `app_title` are sent as HTTP headers, `get_llm` raises a
+`ValueError` naming the parameter when its string:
+
+- has a non-ASCII character, or
+- has a NUL, LF, CR, vertical tab or form feed anywhere, or
+- starts or ends with a space or a tab.
+
+Every other string is sent as written. Nothing is encoded or stripped, so use an
+ASCII title (`"Gunluk"`, not `"Günlük"`) and give an international domain name in
+its ASCII (`xn--`) form. There is no such check with a `client` of your own, or
+on other providers, where the two have no effect. The environment variables are
+not checked.
+
 The OpenRouter SDK reads three more variables itself, when the model is built:
 
 | Variable | What it does | Setting that cancels it |

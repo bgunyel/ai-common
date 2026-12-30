@@ -7,6 +7,7 @@ provider and a list of blocks on the second.
 """
 import asyncio
 import gc
+import itertools
 import json
 import re
 import threading
@@ -17,12 +18,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import NamedTuple
 
 import pytest
+from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, SecretStr
 from tavily import AsyncTavilyClient
 
 from ai_common import CfgBase, SearchQuery, TavilySearchCategory, TavilySearchDepth
 from ai_common.components import WebSearchNode
 from ai_common.enums import LlmServers, ModelNames
+from openai_stream import event_stream
 
 _TOPIC = 'agentic RAG'
 _SUMMARY = 'Agentic RAG lets the model decide what to retrieve.'
@@ -106,11 +109,14 @@ _REASONING_ITEM = {
 }
 
 
+_MESSAGE_NUMBERS = itertools.count(1)
+
+
 def _message_item(*texts, phase=None):
     """One message of an OpenAI response, with a text block for each of `texts`."""
     item = {
         'type': 'message',
-        'id': 'msg_1',
+        'id': f'msg_{next(_MESSAGE_NUMBERS)}',
         'role': 'assistant',
         'status': 'completed',
         'content': [{'type': 'output_text', 'text': text, 'annotations': []} for text in texts],
@@ -191,9 +197,14 @@ def _serve(protocol):
             self.server.requests.append(request)
             self.server.connections.append(self.client_address)
             response = self.server.response
-            body = json.dumps(response(request) if callable(response) else response).encode()
+            if callable(response):
+                response = response(request)
+            if request.get('stream'):
+                content_type, body = 'text/event-stream', event_stream(response)
+            else:
+                content_type, body = 'application/json', json.dumps(response).encode()
             self.send_response(200)
-            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -229,7 +240,7 @@ def keep_alive_server():
         yield server
 
 
-def _node(server, provider):
+def _node(server, provider, **model_args):
     model_name, model_provider, *_ = _PROVIDERS[provider]
     return WebSearchNode(
         web_search_api_key=SecretStr('tvly-test'),
@@ -237,14 +248,14 @@ def _node(server, provider):
             'model': model_name,
             'model_provider': model_provider,
             'api_key': SecretStr('sk-test'),
-            'model_args': {'base_url': server.url},
+            'model_args': {'base_url': server.url, **model_args},
         },
         configuration_module_prefix=__name__,
     )
 
 
-def _summarize(server, provider, source):
-    node = _node(server, provider)
+def _summarize(server, provider, source, **model_args):
+    node = _node(server, provider, **model_args)
     return asyncio.run(node.summarize_source(topic=_TOPIC, source_dict=source))
 
 
@@ -298,6 +309,16 @@ def test_a_response_without_usage_is_refused(server, provider):
 
 
 _HALVES = (_SUMMARY[:20], _SUMMARY[20:])
+_COMMENTARY_HALVES = (_COMMENTARY[:10], _COMMENTARY[10:])
+
+# The ways in which a response reaches LangChain's message. A streamed one gives a
+# message's `phase` on its first text block only.
+_TRANSPORTS = [
+    pytest.param({}, id='whole'),
+    pytest.param({'streaming': True}, id='streamed'),
+    pytest.param({'output_version': 'v1'}, id='whole, v1'),
+    pytest.param({'streaming': True, 'output_version': 'v1'}, id='streamed, v1'),
+]
 
 
 @pytest.mark.parametrize('output', [
@@ -316,19 +337,82 @@ _HALVES = (_SUMMARY[:20], _SUMMARY[20:])
     ],
     [_message_item(*_HALVES, phase='final_answer')],
     [_message_item(*_HALVES)],
+    [
+        _message_item(*_COMMENTARY_HALVES, phase='commentary'),
+        _message_item(*_HALVES, phase='final_answer'),
+    ],
+    [
+        _message_item(*_COMMENTARY_HALVES, phase='commentary'),
+        _message_item(*_HALVES),
+    ],
 ], ids=['commentary', 'reasoning, commentary', 'unknown phase', 'split final answer',
-        'split answer without a phase'])
-def test_the_summary_is_the_final_answer(server, output):
+        'split answer without a phase', 'split commentary',
+        'split commentary, answer without a phase'])
+@pytest.mark.parametrize('transport', _TRANSPORTS)
+def test_the_summary_is_the_final_answer(server, transport, output):
     server.response = _openai_response(output=output)
 
-    assert _summarize(server, 'OpenAI', _READ_SOURCE) == _SUMMARIZED
+    assert _summarize(server, 'OpenAI', _READ_SOURCE, **transport) == _SUMMARIZED
+
+    [request] = server.requests
+    assert request.get('stream', False) == transport.get('streaming', False)
 
 
-def test_a_response_with_commentary_and_no_final_answer_is_refused(server):
-    server.response = _openai_response(output=[_message_item(_COMMENTARY, phase='commentary')])
+@pytest.mark.parametrize('commentary', [(_COMMENTARY,), _COMMENTARY_HALVES],
+                         ids=['one block', 'split'])
+@pytest.mark.parametrize('transport', _TRANSPORTS)
+def test_a_response_with_commentary_and_no_final_answer_is_refused(server, transport, commentary):
+    server.response = _openai_response(output=[_message_item(*commentary, phase='commentary')])
 
     with pytest.raises(ValueError, match=f'{re.escape(ModelNames.GPT_5_1.value)}.*no final answer'):
-        _summarize(server, 'OpenAI', _READ_SOURCE)
+        _summarize(server, 'OpenAI', _READ_SOURCE, **transport)
+
+
+class _GraphState(BaseModel):
+    content: str = ''
+
+
+async def _run_as_messages(graph):
+    """The graph's final state, from a run that also streams the model's messages."""
+    state = None
+    async for mode, chunk in graph.astream(_GraphState(), stream_mode=['messages', 'values']):
+        if mode == 'values':
+            state = chunk
+    return state
+
+
+async def _run_as_events(graph):
+    """The graph's final state, from a run that reports its events."""
+    async for event in graph.astream_events(_GraphState(), version='v2'):
+        if event['event'] == 'on_chain_end' and not event['parent_ids']:
+            state = event['data']['output']
+    return state
+
+
+# Both make the model stream its response, though `streaming` is not set.
+@pytest.mark.parametrize('run', [_run_as_messages, _run_as_events],
+                         ids=['stream_mode messages', 'astream_events'])
+def test_the_summary_is_the_final_answer_in_a_graph_that_streams(server, run):
+    server.response = _openai_response(output=[
+        _message_item(*_COMMENTARY_HALVES, phase='commentary'),
+        _message_item(_SUMMARY, phase='final_answer'),
+    ])
+    node = _node(server, 'OpenAI')
+
+    async def summarize(state: _GraphState):
+        summary = await node.summarize_source(topic=_TOPIC, source_dict=_READ_SOURCE)
+        return {'content': summary['content']}
+
+    builder = StateGraph(_GraphState)
+    builder.add_node('summarize', summarize)
+    builder.add_edge(START, 'summarize')
+    builder.add_edge('summarize', END)
+
+    state = asyncio.run(run(builder.compile()))
+
+    assert state['content'] == _SUMMARY
+    [request] = server.requests
+    assert request['stream'] is True
 
 
 @pytest.mark.parametrize('output', [
@@ -337,10 +421,13 @@ def test_a_response_with_commentary_and_no_final_answer_is_refused(server):
     [_REASONING_ITEM],
     [_REFUSAL_ITEM],
 ], ids=['no output', 'an empty message', 'only reasoning', 'only a refusal'])
-def test_a_response_without_text_gives_an_empty_summary(server, output):
+@pytest.mark.parametrize('transport', _TRANSPORTS)
+def test_a_response_without_text_gives_an_empty_summary(server, transport, output):
     server.response = _openai_response(output=output)
 
-    assert _summarize(server, 'OpenAI', _READ_SOURCE) == {**_SUMMARIZED, 'content': ''}
+    result = _summarize(server, 'OpenAI', _READ_SOURCE, **transport)
+
+    assert result == {**_SUMMARIZED, 'content': ''}
 
 
 def test_missing_usage_is_reported_before_a_missing_final_answer(server):

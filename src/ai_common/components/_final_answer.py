@@ -12,6 +12,9 @@ def final_answer_text(message: AIMessage, model_name: str) -> str:
     rule that the `openai` SDK uses for structured output. `langchain-openai`
     keeps the `phase` from 1.1.12 on; with an older release every block is read.
 
+    A streamed response gives a message's `phase` on the first of its blocks
+    only, so a block without one takes the `phase` of a block with the same `id`.
+
     A message without text gives an empty string.
 
     Raises:
@@ -26,9 +29,16 @@ def final_answer_text(message: AIMessage, model_name: str) -> str:
         if isinstance(block, str)
         or (block.get('type') == 'text' and isinstance(block.get('text'), str))
     ]
+    # By the `id` of the message that a block is part of.
+    phases = {
+        block['id']: block['phase']
+        for block in text_blocks
+        if not isinstance(block, str) and block.get('id') and 'phase' in block
+    }
     answer_blocks = [
         block for block in text_blocks
-        if isinstance(block, str) or block.get('phase') in (None, 'final_answer')
+        if isinstance(block, str)
+        or block.get('phase', phases.get(block.get('id'))) in (None, 'final_answer')
     ]
     if text_blocks and not answer_blocks:
         raise ValueError(f'The response from {model_name} has no final answer.')

@@ -6,6 +6,7 @@ the second.
 """
 import asyncio
 import datetime
+import itertools
 import json
 import re
 import threading
@@ -19,6 +20,7 @@ from pydantic import SecretStr
 from ai_common import SearchQuery
 from ai_common.components import QueryWriter
 from ai_common.enums import LlmServers, ModelNames
+from openai_stream import event_stream
 
 _QUERIES = [
     {'search_query': 'agentic RAG survey', 'aspect': 'overview', 'rationale': 'to start broad'},
@@ -59,11 +61,14 @@ _REASONING_ITEM = {
 }
 
 
+_MESSAGE_NUMBERS = itertools.count(1)
+
+
 def _message_item(*texts, phase=None):
     """One message of an OpenAI response, with a text block for each of `texts`."""
     item = {
         'type': 'message',
-        'id': 'msg_1',
+        'id': f'msg_{next(_MESSAGE_NUMBERS)}',
         'role': 'assistant',
         'status': 'completed',
         'content': [{'type': 'output_text', 'text': text, 'annotations': []} for text in texts],
@@ -130,10 +135,14 @@ def server():
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             request = self.rfile.read(int(self.headers['Content-Length']))
-            self.server.requests.append(json.loads(request))
-            body = json.dumps(self.server.response).encode()
+            request = json.loads(request)
+            self.server.requests.append(request)
+            if request.get('stream'):
+                content_type, body = 'text/event-stream', event_stream(self.server.response)
+            else:
+                content_type, body = 'application/json', json.dumps(self.server.response).encode()
             self.send_response(200)
-            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -150,14 +159,14 @@ def server():
         server.shutdown()
 
 
-def _generate(server, provider):
+def _generate(server, provider, **model_args):
     model_name, model_provider, *_ = _PROVIDERS[provider]
     query_writer = QueryWriter(
         model_params={
             'model': model_name,
             'model_provider': model_provider,
             'api_key': SecretStr('sk-test'),
-            'model_args': {'base_url': server.url},
+            'model_args': {'base_url': server.url, **model_args},
         },
         configuration_module_prefix='unused',
     )
@@ -221,6 +230,16 @@ def test_a_response_without_usage_is_refused(server, provider):
 
 
 _HALVES = (_ANSWER[:20], _ANSWER[20:])
+_COMMENTARY_HALVES = (_COMMENTARY[:10], _COMMENTARY[10:])
+
+# The ways in which a response reaches LangChain's message. A streamed one gives a
+# message's `phase` on its first text block only.
+_TRANSPORTS = [
+    pytest.param({}, id='whole'),
+    pytest.param({'streaming': True}, id='streamed'),
+    pytest.param({'output_version': 'v1'}, id='whole, v1'),
+    pytest.param({'streaming': True, 'output_version': 'v1'}, id='streamed, v1'),
+]
 
 
 @pytest.mark.parametrize('output', [
@@ -239,22 +258,39 @@ _HALVES = (_ANSWER[:20], _ANSWER[20:])
     ],
     [_message_item(*_HALVES, phase='final_answer')],
     [_message_item(*_HALVES)],
+    [
+        _message_item(*_COMMENTARY_HALVES, phase='commentary'),
+        _message_item(*_HALVES, phase='final_answer'),
+    ],
+    [
+        _message_item(*_COMMENTARY_HALVES, phase='commentary'),
+        _message_item(*_HALVES),
+    ],
 ], ids=['commentary', 'reasoning, commentary', 'unknown phase', 'split final answer',
-        'split answer without a phase'])
-def test_reads_the_queries_from_the_final_answer(server, output):
+        'split answer without a phase', 'split commentary',
+        'split commentary, answer without a phase'])
+@pytest.mark.parametrize('transport', _TRANSPORTS)
+def test_reads_the_queries_from_the_final_answer(server, transport, output):
     server.response = _openai_response(*output)
 
-    _assert_queries_and_usage(_generate(server, 'OpenAI'))
+    _assert_queries_and_usage(_generate(server, 'OpenAI', **transport))
+
+    [request] = server.requests
+    assert request.get('stream', False) == transport.get('streaming', False)
 
 
-# The second commentary would parse, and give queries.
-@pytest.mark.parametrize('commentary', [_COMMENTARY, _ANSWER], ids=['plain text', 'valid JSON'])
-def test_a_response_with_commentary_and_no_final_answer_is_refused(server, commentary):
-    server.response = _openai_response(_message_item(commentary, phase='commentary'))
+# The second and third commentary would parse, and give queries: in the third, the
+# second block does.
+@pytest.mark.parametrize('commentary', [
+    (_COMMENTARY,), (_ANSWER,), (_COMMENTARY, _ANSWER),
+], ids=['plain text', 'valid JSON', 'valid JSON in a second block'])
+@pytest.mark.parametrize('transport', _TRANSPORTS)
+def test_a_response_with_commentary_and_no_final_answer_is_refused(server, transport, commentary):
+    server.response = _openai_response(_message_item(*commentary, phase='commentary'))
 
     # The message is matched because a `JSONDecodeError` is a `ValueError` too.
     with pytest.raises(ValueError, match=f'{re.escape(ModelNames.GPT_5_1.value)}.*no final answer'):
-        _generate(server, 'OpenAI')
+        _generate(server, 'OpenAI', **transport)
 
 
 @pytest.mark.parametrize('output', [
@@ -262,11 +298,12 @@ def test_a_response_with_commentary_and_no_final_answer_is_refused(server, comme
     [_REASONING_ITEM],
     [_REFUSAL_ITEM],
 ], ids=['an empty message', 'only reasoning', 'only a refusal'])
-def test_a_response_without_text_does_not_parse(server, output):
+@pytest.mark.parametrize('transport', _TRANSPORTS)
+def test_a_response_without_text_does_not_parse(server, transport, output):
     server.response = _openai_response(*output)
 
     with pytest.raises(json.JSONDecodeError):
-        _generate(server, 'OpenAI')
+        _generate(server, 'OpenAI', **transport)
 
 
 def test_a_response_with_no_output_does_not_parse(server):

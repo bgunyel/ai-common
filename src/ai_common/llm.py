@@ -449,8 +449,7 @@ def get_llm(model_name: ModelNames,
             # call, with an error that does not name the parameter. It is refused
             # even where a header in `default_headers` would replace it. Neither
             # parameter has an effect on a client of the caller's own. A value
-            # that is not a string is left to ChatOpenRouter, whose error names
-            # the field.
+            # that is not a string is left to ChatOpenRouter.
             if model_args.get('client') is None:
                 for parameter, value in attribution.items():
                     if isinstance(value, str):

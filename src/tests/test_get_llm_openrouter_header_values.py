@@ -43,7 +43,7 @@ def _refusal(model_args=None, **parameters):
 def test_a_non_ascii_value_is_refused(parameter, value):
     message = _refusal(**{parameter: value})
 
-    assert message.startswith(f'{parameter} has a non-ASCII character')
+    assert message == f'{parameter} has a non-ASCII character, so it cannot be sent as an HTTP header.'
 
 
 @pytest.mark.parametrize('parameter', _PARAMETERS)
@@ -56,7 +56,10 @@ def test_a_non_ascii_value_is_refused(parameter, value):
 def test_a_control_character_that_no_header_can_hold_is_refused(parameter, character, template):
     message = _refusal(**{parameter: template.format(character)})
 
-    assert message.startswith(f'{parameter} has a NUL, a line break')
+    assert message == (
+        f'{parameter} has a NUL, a line break (LF or CR), a vertical tab or a form feed, '
+        'so it cannot be sent as an HTTP header.'
+    )
 
 
 @pytest.mark.parametrize('parameter', _PARAMETERS)
@@ -69,7 +72,7 @@ def test_a_control_character_that_no_header_can_hold_is_refused(parameter, chara
 def test_a_space_or_a_tab_at_an_end_is_refused(parameter, character, template):
     message = _refusal(**{parameter: template.format(character)})
 
-    assert message.startswith(f'{parameter} starts or ends with a space or a tab')
+    assert message == f'{parameter} starts or ends with a space or a tab, so it cannot be sent as an HTTP header.'
 
 
 # Every ASCII character but the five that are refused wherever they stand.

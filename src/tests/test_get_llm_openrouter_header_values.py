@@ -53,7 +53,7 @@ def test_a_non_ascii_value_is_refused(parameter, value):
     ['{}mine', 'mi{}ne', 'mine{}'],
     ids=['at the start', 'in the middle', 'at the end'],
 )
-def test_a_control_character_that_ends_a_header_is_refused(parameter, character, template):
+def test_a_control_character_that_no_header_can_hold_is_refused(parameter, character, template):
     message = _refusal(**{parameter: template.format(character)})
 
     assert message.startswith(f'{parameter} has a NUL, a line break')
@@ -72,7 +72,7 @@ def test_a_space_or_a_tab_at_an_end_is_refused(parameter, character, template):
     assert message.startswith(f'{parameter} starts or ends with a space or a tab')
 
 
-# Every ASCII character that is not refused wherever it stands.
+# Every ASCII character but the five that are refused wherever they stand.
 _ACCEPTED_INSIDE = ''.join(chr(code) for code in range(128) if chr(code) not in '\0\n\v\f\r')
 
 
@@ -80,7 +80,7 @@ _ACCEPTED_INSIDE = ''.join(chr(code) for code in range(128) if chr(code) not in 
 @pytest.mark.parametrize(
     'value',
     # `str.isprintable` is false for the control characters, and a plain
-    # `str.strip` would take `\x1c` to `\x1f` off the ends. All are sent.
+    # `str.strip` would take `\x1c` to `\x1f` off the ends. None is refused.
     [f'a{_ACCEPTED_INSIDE}b', '\x1cmine\x1d', '\x1emine\x1f'],
     ids=['all of ASCII inside', 'x1c and x1d at the ends', 'x1e and x1f at the ends'],
 )
@@ -113,9 +113,10 @@ def test_a_client_of_none_is_checked(parameter, value):
         (ModelNames.GPT_5_1, LlmServers.ANTHROPIC),  # no Claude model in ModelNames
         (ModelNames.GEMINI_3_1_FLASH_LITE, LlmServers.GOOGLE),
         (ModelNames.GPT_OSS_120B, LlmServers.GROQ),
+        (ModelNames.GPT_OSS_120B, LlmServers.OLLAMA),
         (ModelNames.GPT_5_1, LlmServers.OPENAI),
     ],
-    ids=['Anthropic', 'Google', 'Groq', 'OpenAI'],
+    ids=['Anthropic', 'Google', 'Groq', 'Ollama', 'OpenAI'],
 )
 @pytest.mark.parametrize('value', _BAD_VALUES)
 def test_other_providers_are_not_checked(model_name, model_provider, value):

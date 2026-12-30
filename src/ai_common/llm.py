@@ -145,8 +145,10 @@ _OPENROUTER_FIELD_BY_OTHER_KEY = {
 def _check_openrouter_header_value(parameter: str, value: str) -> None:
     """Raise `ValueError` if `value` cannot be sent as an HTTP header.
 
-    Other control characters, and a space or a tab inside the value, can be
-    sent, so they are not refused. `value` is not encoded or repaired.
+    Refused are a non-ASCII character, which fails at the build, and what
+    fails on the call: NUL, LF, VT, FF or CR anywhere, and a space or a tab at
+    either end. Everything else can be sent, other control characters included.
+    `value` is not encoded or repaired.
     """
     if not value.isascii():
         problem = 'has a non-ASCII character'
@@ -188,11 +190,12 @@ def get_llm(model_name: ModelNames,
     Both are sent as HTTP headers, so on OpenRouter a string that cannot be one
     raises a `ValueError` naming the parameter: one with a non-ASCII character,
     with a NUL, LF, CR, vertical tab or form feed anywhere, or with a space or a
-    tab at the start or the end. Every other string is sent as written. Nothing
-    is encoded or stripped, so pass an ASCII title, and an international domain
-    name in its ASCII form. There is no such check with a `client` of the
-    caller's own, or on other providers, where the two have no effect. The
-    environment variables are not checked.
+    tab at the start or the end. It does so even where a header in
+    `default_headers` would replace the value. Every other string is accepted as
+    it is: nothing is encoded or stripped, so pass an ASCII title, and an
+    international domain name in its ASCII form. There is no such check with a
+    `client` of the caller's own, or on other providers, where the two have no
+    effect. The environment variables are not checked.
 
     The OpenRouter SDK reads three more variables itself:
     `OPENROUTER_HTTP_REFERER` (replaces the `HTTP-Referer` header),

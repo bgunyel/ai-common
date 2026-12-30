@@ -77,9 +77,11 @@ class WebSearch:
         - ai_common.base: For TavilySearchCategory type definitions
         - ai_common.utils: For tavily_search_async and deduplicate_sources utilities
     
-    Thread Safety:
-        The AsyncTavilyClient is designed to be thread-safe, but it's recommended to use
-        this class within a single asyncio event loop context for optimal performance.
+    Event Loop:
+        An instance belongs to one event loop: call `search()` only from the loop
+        that it was first used in. The Tavily client can keep connections open in
+        that loop, and a call from another one can raise `RuntimeError: Event loop
+        is closed`. Several `asyncio.run(...)` calls need a new instance each.
     """
     def __init__(self, api_key: SecretStr):
         self.client = AsyncTavilyClient(api_key=api_key.get_secret_value())
@@ -94,6 +96,11 @@ class WebSearch:
                      include_images: bool,
                      include_image_descriptions: bool,
                      include_favicon: bool) -> dict:
+        """
+        Run the queries concurrently and return the unique sources, keyed by URL.
+
+        Call it in one event loop only: see the class docstring.
+        """
 
         search_docs = await tavily_search_async(
             client=self.client,

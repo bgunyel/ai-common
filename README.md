@@ -414,6 +414,12 @@ unique_sources = await web_search.search(
 )
 ```
 
+A `WebSearch` instance belongs to one event loop: call `search()` only from the
+loop that it was first used in. Tavily's client can keep connections open in
+that loop, and a call from another one can raise
+`RuntimeError: Event loop is closed`. Several `asyncio.run(...)` calls need a new
+instance each.
+
 For lower-level control there is also `tavily_search_async(...)`, plus the
 post-processing helpers `deduplicate_sources()`, `format_sources()`, and
 `deduplicate_and_format_sources()`.
@@ -641,6 +647,20 @@ own, and other providers ignore both. They belong directly in `model_params`,
 not in its `model_args`, where `get_llm` refuses them on OpenRouter with a
 `ValueError`.
 
+A `QueryWriter` or `WebSearchNode` instance belongs to one event loop. This holds
+for `generate_queries()`, `run_async()` and `summarize_source()`: call them only
+from the loop that the instance was first used in. The HTTP clients behind them
+can keep connections open in that loop, and a call from another one can raise
+`RuntimeError: Event loop is closed`. Several `asyncio.run(...)` calls need a new
+instance each.
+
+On two providers a new instance is enough only from a certain release on:
+`langchain-openai` 1.8.2 for OpenAI, and `langchain-anthropic` 1.7.12 for
+Anthropic. This package also accepts older ones, which share one HTTP client
+between models, so a new instance can meet the previous loop's connection. The
+call then raises that error, or a retry hides it: the request is sent a second
+time, and the provider could bill for both.
+
 ### QueryWriter
 
 Generates targeted web-search queries for a topic.
@@ -681,9 +701,20 @@ web_search_node = WebSearchNode(
 # Expects state with 'search_queries' and 'topic'; returns state with
 # 'source_str' and 'unique_sources' populated.
 state = await web_search_node.run_async(state, config)
-# Synchronous wrapper:
-# state = web_search_node.run(state, config)
 ```
+
+In a LangGraph graph, register `run_async` as the node and start the graph with
+`ainvoke()`:
+
+```python
+builder = StateGraph(State)  # your state model, from langgraph.graph
+builder.add_node("web_search", web_search_node.run_async)
+# ... the other nodes and the edges
+graph = builder.compile()
+result = await graph.ainvoke(state, config)  # a dict of the state's fields
+```
+
+There is no synchronous entry point: `run()` raises `NotImplementedError`.
 
 A summary is the text of the model's answer. A source whose `raw_content` is
 `None` keeps the search's own `content`, without a call to the model.

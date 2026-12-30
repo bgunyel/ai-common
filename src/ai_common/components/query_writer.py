@@ -62,6 +62,17 @@ Generate targeted web search queries that will gather specific information about
 
 
 class QueryWriter:
+    """
+    Generates web search queries for a topic with an LLM.
+
+    An instance belongs to one event loop: call `generate_queries()` only from
+    the loop that it was first used in. The model's HTTP client can keep
+    connections open in that loop, and a call from another one can raise
+    `RuntimeError: Event loop is closed`. Several `asyncio.run(...)` calls need
+    a new instance each. On OpenAI that is enough only with `langchain-openai`
+    1.8.2 or later, and on Anthropic with `langchain-anthropic` 1.7.12 or later:
+    older releases share one HTTP client between models.
+    """
     def __init__(self, model_params: dict[str, Any], configuration_module_prefix: str):
         self.model_name = model_params['model']
         self.configuration_module_prefix: Final = configuration_module_prefix
@@ -100,6 +111,13 @@ class QueryWriter:
 
 
     async def generate_queries(self, topic: str, number_of_queries: int):
+        """
+        Ask the model for search queries about the topic.
+
+        Returns the queries as `search_queries` and the call's `token_usage`.
+
+        Call it in one event loop only: see the class docstring.
+        """
         instructions = QUERY_WRITER_INSTRUCTIONS.format(topic=topic,
                                                         today=datetime.date.today().isoformat(),
                                                         number_of_queries=number_of_queries)

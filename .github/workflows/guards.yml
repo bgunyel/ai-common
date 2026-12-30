@@ -8,6 +8,10 @@
 # file. It runs the hooks of the release pinned below; moving the pin moves
 # them.
 #
+# server-check: no file of the pull request's head commit, or of the pushed
+# commit, names a real-looking database server. Its log gives the file and the
+# line, never the server.
+#
 # version-check: a merge into main is a release, so it must raise
 # pyproject.toml's version by exactly one step above the latest
 # ai-common--vx.y.z tag. Pull requests into main only.
@@ -17,8 +21,9 @@
 # repository, so it would fail on them; it is added once they can be
 # committed.
 #
-# The check names are `agent-guards / config-check` and
-# `version / version-check`; main's ruleset requires them by those names.
+# The check names are `agent-guards / config-check`,
+# `agent-guards-servers / server-check` and `version / version-check`. main's
+# ruleset requires the first and the last by those names.
 name: guards
 
 on:
@@ -36,8 +41,11 @@ concurrency:
 
 jobs:
   agent-guards:
-    uses: bgunyel/agent-guards/.github/workflows/config-check.yml@agent-guards--v0.2.2
+    uses: bgunyel/agent-guards/.github/workflows/config-check.yml@agent-guards--v0.3.0
+
+  agent-guards-servers:
+    uses: bgunyel/agent-guards/.github/workflows/server-check.yml@agent-guards--v0.3.0
 
   version:
     if: github.event_name == 'pull_request' && github.base_ref == 'main'
-    uses: bgunyel/agent-guards/.github/workflows/version-check.yml@agent-guards--v0.2.2
+    uses: bgunyel/agent-guards/.github/workflows/version-check.yml@agent-guards--v0.3.0

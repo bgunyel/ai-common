@@ -33,7 +33,7 @@ def _phases_across_refusals(content: list) -> dict[str, str]:
         else:
             # `refused` is only true after a marker.
             if (refused and _is_text(block) and not isinstance(block, str)
-                    and block.get('id') and 'phase' not in block):
+                    and block.get('id')):
                 phases[block['id']] = marker['phase']
             marker, refused = None, False
     return phases
@@ -57,10 +57,12 @@ def final_answer_text(message: AIMessage, model_name: str) -> str:
     `phase` to the next text block only when that block has an `id` and no
     `phase`, and only refusals, at least one, stand between the two.
 
-    Known limit: in a streamed response, a commentary message without text and a
-    message without a `phase` directly after it look like one commentary message
-    when a refusal, from either, stands before the second's text. That text is
-    then read as commentary.
+    Known limit: in a streamed response, take a message with a skipped `phase`,
+    such as `commentary`, and without text, then a later message with text and
+    without a `phase`. When only refusals, at least one, stand between the
+    first's marker and that text, the two look like one message, and the second's
+    text is skipped too. The refusals can be from the first message, the second,
+    or messages between them that have no text and no `phase`.
 
     A message without text gives an empty string.
 
@@ -75,7 +77,8 @@ def final_answer_text(message: AIMessage, model_name: str) -> str:
         block for block in message.content
         if _is_text(block) and not _is_phase_marker(block)
     ]
-    # By the `id` of the message that a block is part of.
+    # By the `id` of the message that a block is part of. A block's own `phase`
+    # comes before a marker's.
     phases = _phases_across_refusals(message.content) | {
         block['id']: block['phase']
         for block in text_blocks

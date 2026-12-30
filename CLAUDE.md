@@ -8,4 +8,4 @@
 - Push only your worktree branch, and open the pull request into the active `dev-NN`, never into `main`.
 - `main` and `dev-NN` are Bertan's to push. Merging, tags and releases are Bertan's too.
 
-The full rules are agent-guards' [`docs/agent-rules.md`](https://github.com/bgunyel/agent-guards/blob/agent-guards--v0.2.2/docs/agent-rules.md). Read them before you start.
+The full rules are agent-guards' [`docs/agent-rules.md`](https://github.com/bgunyel/agent-guards/blob/agent-guards--v0.3.0/docs/agent-rules.md). Read them before you start.

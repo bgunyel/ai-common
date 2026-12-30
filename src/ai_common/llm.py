@@ -168,14 +168,14 @@ def _check_openrouter_retries(value: Any, where: str, own_client: bool) -> None:
     """
     # Not at the top: langchain-openrouter too imports the SDK only when it
     # builds a client.
-    from openrouter.types import UNSET
+    from openrouter.types.basemodel import Unset
     from openrouter.utils import RetryConfig
 
-    # `UNSET` is the SDK's "not given".
-    if value is None or value is UNSET or isinstance(value, RetryConfig):
+    # An `Unset` is the SDK's "not given": its `UNSET`, or a copy of it.
+    if value is None or isinstance(value, (RetryConfig, Unset)):
         return
     message = (
-        f"model_args holds 'retries'{where}, which takes a `RetryConfig` (from `openrouter.utils`), "
+        f"model_args holds 'retries'{where}: `retries` takes a `RetryConfig` (from `openrouter.utils`), "
         'or `None` for no retries.'
     )
     # `max_retries` has no effect on a client of the caller's own.
@@ -263,8 +263,8 @@ def get_llm(model_name: ModelNames,
     or with `None`, a request may go 120 seconds without receiving anything
     before it is cut off, and it is then retried. `retries` takes the SDK's
     `RetryConfig`, or `None` for no retries, not a number as `max_retries` does:
-    any other value raises a `ValueError`, except the SDK's `UNSET`, which is
-    the same as leaving `retries` out.
+    any other value raises a `ValueError`, except the SDK's `UNSET`, which the
+    SDK reads as not given.
     The SDK's `http_referer` and `x_open_router_title` set what `app_url` and
     `app_title` set, so they raise `ValueError` too, directly or in a nested
     `model_kwargs`, whatever their value. With a `client` in `model_args`,
@@ -481,9 +481,9 @@ def get_llm(model_name: ModelNames,
             # The SDK takes a `retries` it does not understand without an error,
             # and never retries. It was refused above if given in both places.
             own_client = model_args.get('client') is not None
-            for where, keys in (('', model_args), (" in its 'model_kwargs'", model_kwargs)):
-                if 'retries' in keys:
-                    _check_openrouter_retries(keys['retries'], where, own_client)
+            for where, args in (('', model_args), (" in its 'model_kwargs'", model_kwargs)):
+                if 'retries' in args:
+                    _check_openrouter_retries(args['retries'], where, own_client)
             # ChatOpenRouter refuses its own fields inside `model_kwargs`. It
             # would move the other keys there itself, but with a warning for each.
             fields = {}

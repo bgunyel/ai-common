@@ -163,7 +163,7 @@ def test_retries_of_none_sends_one_request(own_client, call):
 @pytest.mark.parametrize('call', _CALLS)
 @pytest.mark.parametrize('own_client', [False, True], ids=['no client', 'own client'])
 def test_retries_of_a_retry_config_sends_the_request_again(own_client, call):
-    # Waits of about a second or less, and none once half a second is over.
+    # Waits of at most 10 ms, and no more once half a second is over.
     retry_config = RetryConfig(
         strategy='backoff',
         backoff=BackoffStrategy(initial_interval=1, max_interval=10, exponent=1.5, max_elapsed_time=500),

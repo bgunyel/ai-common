@@ -4,6 +4,8 @@ The SDK retries only for a `RetryConfig`, and takes any other value without an
 error, so a `retries` of 3 would build a model that never retries. The tests
 build the model without calling it, and nothing is sent to OpenRouter.
 """
+import copy
+
 import openrouter
 import pytest
 from openrouter.types import UNSET
@@ -13,7 +15,7 @@ from pydantic import SecretStr, ValidationError
 from ai_common.enums import LlmServers, ModelNames
 from ai_common.llm import get_llm
 
-_TAKES = "model_args holds 'retries'{where}, which takes a `RetryConfig` (from `openrouter.utils`), or `None` for no retries."
+_TAKES = "model_args holds 'retries'{where}: `retries` takes a `RetryConfig` (from `openrouter.utils`), or `None` for no retries."
 _NUMBER = ' For a number, pass `max_retries` directly in model_args instead.'
 
 
@@ -63,7 +65,7 @@ def test_the_refusal_says_where_it_was_and_what_to_pass(place, client):
     assert message == _TAKES.format(where=where) + ending
 
 
-# Each of these builds a client that never retries, if it is let through.
+# Let through, each of these builds a model whose calls never retry.
 _REFUSED = {
     '3': 3,
     '1': 1,
@@ -101,8 +103,9 @@ _NO_RETRIES = {'strategy': 'none', 'backoff': None, 'retry_connection_errors': F
 @pytest.mark.parametrize('place', _PLACES)
 @pytest.mark.parametrize(
     'value',
-    [RetryConfig(**_NO_RETRIES), _OwnRetryConfig(**_NO_RETRIES), None, UNSET],
-    ids=['RetryConfig', 'a subclass', 'None', 'UNSET'],
+    # The SDK takes a copy of `UNSET` as not given too.
+    [RetryConfig(**_NO_RETRIES), _OwnRetryConfig(**_NO_RETRIES), None, UNSET, copy.deepcopy(UNSET)],
+    ids=['RetryConfig', 'a subclass', 'None', 'UNSET', 'a copy of UNSET'],
 )
 def test_what_the_sdk_understands_is_passed_on_unchanged(value, place, client):
     model_args, _ = _PLACES[place]
@@ -123,7 +126,7 @@ def test_what_the_sdk_understands_is_passed_on_unchanged(value, place, client):
     ],
     ids=['directly and nested', 'beside max_retries'],
 )
-def test_given_twice_is_refused_as_that_whatever_the_value_is(model_args, first, second, client):
+def test_a_refused_value_given_twice_is_refused_as_twice(model_args, first, second, client):
     client_args, _ = _CLIENTS[client]
 
     message = _refusal(model_args | client_args())

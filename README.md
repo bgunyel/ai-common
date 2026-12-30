@@ -415,8 +415,8 @@ unique_sources = await web_search.search(
 ```
 
 A `WebSearch` instance belongs to one event loop: call `search()` only from the
-loop that it was first used in. Tavily's client keeps connections open in that
-loop, and a call from another one can raise
+loop that it was first used in. Tavily's client can keep connections open in
+that loop, and a call from another one can raise
 `RuntimeError: Event loop is closed`. Several `asyncio.run(...)` calls need a new
 instance each.
 
@@ -650,9 +650,16 @@ not in its `model_args`, where `get_llm` refuses them on OpenRouter with a
 A `QueryWriter` or `WebSearchNode` instance belongs to one event loop. This holds
 for `generate_queries()`, `run_async()` and `summarize_source()`: call them only
 from the loop that the instance was first used in. The HTTP clients behind them
-keep connections open in that loop, and a call from another one can raise
+can keep connections open in that loop, and a call from another one can raise
 `RuntimeError: Event loop is closed`. Several `asyncio.run(...)` calls need a new
 instance each.
+
+On two providers a new instance is enough only from a certain release on:
+`langchain-openai` 1.8.2 for OpenAI, and `langchain-anthropic` 1.7.12 for
+Anthropic. This package also accepts older ones, which share one HTTP client
+between models, so a new instance can meet the previous loop's connection. The
+call then raises that error, or a retry hides it: the request is sent a second
+time, and the provider could bill for both.
 
 ### QueryWriter
 

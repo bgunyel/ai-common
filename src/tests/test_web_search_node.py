@@ -202,7 +202,7 @@ def server():
 
 @pytest.fixture
 def keep_alive_server():
-    """A server that keeps each connection open, as the providers and Tavily do.
+    """A server that keeps each connection open.
 
     Only a connection that is still open ties a client to its event loop, so a
     call from a second loop fails against this server and not against `server`.
@@ -420,13 +420,23 @@ def test_run_async_works_again_and_again_on_one_node_in_one_event_loop(keep_aliv
 
     # For each call, one search and two summaries.
     assert len(keep_alive_server.requests) == 9
-    # The three searches came on one connection, so it was kept open between the calls.
-    searches = {
-        connection
-        for request, connection in zip(keep_alive_server.requests, keep_alive_server.connections)
-        if 'query' in request
-    }
+    # Both clients kept their connections open between the calls: the three searches
+    # came on one, and the six summaries, two at a time, on no more than two.
+    searches, summaries = set(), set()
+    for request, connection in zip(keep_alive_server.requests, keep_alive_server.connections):
+        (searches if 'query' in request else summaries).add(connection)
     assert len(searches) == 1
+    assert len(summaries) <= 2
+
+
+@pytest.mark.parametrize('provider', _PROVIDERS)
+def test_run_async_works_on_a_new_node_in_each_event_loop(keep_alive_server, provider):
+    for _ in range(3):
+        node = _node_that_searches(keep_alive_server, provider)
+        _assert_summarized(asyncio.run(_run_async(node, provider)), provider)
+
+    # A retry would hide a connection left over from an earlier loop, and add a request.
+    assert len(keep_alive_server.requests) == 9
 
 
 @pytest.mark.parametrize('provider', _PROVIDERS)
@@ -442,17 +452,31 @@ def test_run_async_works_in_calls_at_the_same_time_on_one_node(keep_alive_server
     assert len(keep_alive_server.requests) == 9
 
 
-def test_run_is_refused_on_the_first_call(keep_alive_server):
+def test_run_is_refused_on_the_first_call(keep_alive_server, monkeypatch):
     node = _node_that_searches(keep_alive_server, 'OpenAI')
+    # Run now what earlier tests left to be finalized: a finalizer in OpenRouter's
+    # SDK makes an event loop of its own.
+    gc.collect()
+
+    # Every one of asyncio's ways to make an event loop goes through this.
+    loops = []
+    init = asyncio.base_events.BaseEventLoop.__init__
+
+    def record(loop, *args, **kwargs):
+        loops.append(loop)
+        init(loop, *args, **kwargs)
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter('always')
-        # The collection below also closes what earlier tests left open.
+        # A collection can also close a socket that was left open.
         warnings.simplefilter('ignore', ResourceWarning)
-        with pytest.raises(NotImplementedError, match=r'run_async\(\)'):
-            node.run(_new_state('OpenAI'), _CONFIG)
+        with monkeypatch.context() as patched:
+            patched.setattr(asyncio.base_events.BaseEventLoop, '__init__', record)
+            with pytest.raises(NotImplementedError, match=r'run_async\(\)'):
+                node.run(_new_state('OpenAI'), _CONFIG)
         # A coroutine that was never awaited warns when it is collected.
         gc.collect()
 
     assert [str(warning.message) for warning in caught] == []
+    assert loops == []
     assert keep_alive_server.requests == []

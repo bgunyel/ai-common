@@ -40,9 +40,12 @@ class WebSearchNode:
 
     An instance belongs to one event loop: call `run_async()` and
     `summarize_source()` only from the loop that it was first used in. The
-    model's and Tavily's HTTP clients keep connections open in that loop, and a
-    call from another one can raise `RuntimeError: Event loop is closed`.
-    Several `asyncio.run(...)` calls need a new instance each.
+    model's and Tavily's HTTP clients can keep connections open in that loop,
+    and a call from another one can raise `RuntimeError: Event loop is closed`.
+    Several `asyncio.run(...)` calls need a new instance each. On OpenAI that is
+    enough only with `langchain-openai` 1.8.2 or later, and on Anthropic with
+    `langchain-anthropic` 1.7.12 or later: older releases share one HTTP client
+    between models.
     """
     def __init__(self,
                  web_search_api_key: SecretStr,

@@ -1,9 +1,7 @@
 import asyncio
 import datetime
-from io import BytesIO
 import importlib
 
-from PIL import Image
 from tavily import AsyncTavilyClient
 from langchain_core.runnables import RunnableConfig
 
@@ -16,12 +14,6 @@ def get_config_from_runnable(configuration_module_prefix: str, config: RunnableC
     class_ = getattr(module, 'Configuration')
     configurable = class_.from_runnable(runnable=config)
     return configurable
-
-
-def get_flow_chart(rag_model):
-    img_bytes = BytesIO(rag_model.graph.get_graph(xray=True).draw_mermaid_png())
-    img = Image.open(img_bytes).convert("RGB")
-    return img
 
 
 async def tavily_search_async(client: AsyncTavilyClient,

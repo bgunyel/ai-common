@@ -5,7 +5,6 @@ from typing import Any
 from .base import GraphBase
 from .enums import LlmServers
 from .llm import load_ollama_model
-from .utils import get_flow_chart
 
 
 def save_response(response: str, save_to_folder: str):
@@ -26,10 +25,6 @@ class Engine:
         self.history = []
         self.responder = responder
         self.save_to_folder = save_to_folder
-
-    def save_flow_chart(self, save_to_folder: str):
-        flow_chart = get_flow_chart(rag_model=self.responder)
-        flow_chart.save(os.path.join(save_to_folder, 'flow_chart.png'))
 
     def get_response(self, input_dict: dict[str, Any]):
         self.history.append({"role": "user", "content": input_dict})

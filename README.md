@@ -29,8 +29,7 @@ and a set of small utilities for research/RAG pipelines.
   provider answered, and which code made it.
 - **Engine framework** — a thin orchestration layer that runs a responder
   graph, tracks history, and persists responses.
-- **Utilities** — flow-chart generation, source formatting, and thinking-token
-  stripping.
+- **Utilities** — source formatting and thinking-token stripping.
 
 ## Requirements
 
@@ -41,7 +40,7 @@ and a set of small utilities for research/RAG pipelines.
     `langchain-groq>=1.0.0`, `langchain-ollama>=1.0.0`,
     `langchain-openai>=1.0.1`, `langchain-openrouter>=0.2.6`
   - `ollama>=0.6.0`, `openai>=2.6.0`
-  - `pillow>=11.3.0`, `tavily-python>=0.7.12`, `tqdm>=4.67.1`
+  - `tavily-python>=0.7.12`, `tqdm>=4.67.1`
 - Optional, for the LLM call log (`ai_common.call_log`):
   - `ai-common[call-log]`: `sqlalchemy[asyncio]>=2.0.44`, `asyncpg>=0.31.0`,
     `psycopg[binary]>=3.2.12`, `httpx>=0.28.1`
@@ -128,7 +127,6 @@ while any statement mentioning `get_llm` loads the provider SDKs.
 | `tavily_search_async` | function | Low-level async Tavily search |
 | `deduplicate_sources`, `format_sources`, `deduplicate_and_format_sources` | function | Source post-processing |
 | `strip_thinking_tokens` | function | Remove `<think>...</think>` spans |
-| `get_flow_chart` | function | Render a graph to a PNG image |
 | `get_config_from_runnable` | function | Load a `Configuration` from a `RunnableConfig` |
 | `QueryWriter`, `WebSearchNode` | class | Pre-built graph components (`ai_common.components`) |
 
@@ -754,7 +752,6 @@ engine = Engine(
 )
 
 response = engine.get_response(input_dict={"question": "..."})
-engine.save_flow_chart(save_to_folder="/path/to/diagrams")   # writes flow_chart.png
 ```
 
 ## Utility Functions
@@ -764,7 +761,6 @@ engine.save_flow_chart(save_to_folder="/path/to/diagrams")   # writes flow_chart
   `deduplicate_and_format_sources(...)` — clean and format search results.
 - `strip_thinking_tokens(text)` — remove `<think>...</think>` spans from LLM
   output.
-- `get_flow_chart(rag_model)` — render a graph to a `PIL.Image` (Mermaid PNG).
 - `get_config_from_runnable(prefix, config)` — load a `Configuration` from a
   `RunnableConfig`.
 - `load_ollama_model(model_name, ollama_url)` — pull and warm an Ollama model.
@@ -779,7 +775,7 @@ ai-common/
 │   ├── llm.py              # get_llm, get_model_name_alias, load_ollama_model
 │   ├── price.py            # token-cost accounting + price table
 │   ├── web_search.py       # WebSearch
-│   ├── utils.py            # search/formatting/flow-chart utilities
+│   ├── utils.py            # search/formatting utilities
 │   ├── engine.py           # Engine
 │   ├── components/         # QueryWriter, WebSearchNode
 │   └── call_log/           # the LLM call log (optional install)

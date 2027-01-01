@@ -1,6 +1,6 @@
 [project]
 name = "ai-common"
-version = "0.3.0"
+version = "0.4.0"
 description = "Common classes and functions for AI code"
 readme = "README.md"
 authors = [

@@ -101,6 +101,10 @@ MODEL_NAME_ALIAS_DICT = {
 # milliseconds, when the caller sets no timeout.
 _OPENROUTER_TIMEOUT_MS = 120_000
 
+# The two `model_args` keys that the OpenAI branch reads as the reasoning
+# setting. It turns `reasoning_effort` into the `reasoning` block.
+_OPENAI_REASONING_KEYS = ('reasoning', 'reasoning_effort')
+
 # `model_args` keys the OpenRouter branch refuses, each with the `get_llm`
 # parameter that sets the same thing.
 _OPENROUTER_KEYS_WITH_A_PARAMETER = {
@@ -142,6 +146,63 @@ _OPENROUTER_FIELD_BY_OTHER_KEY = {
 }
 
 
+def _check_openrouter_header_value(parameter: str, value: str) -> None:
+    """Raise `ValueError` if `value` cannot be sent as an HTTP header.
+
+    Refused are a non-ASCII character, which fails at the build, and what
+    fails on the call: NUL, LF, VT, FF or CR anywhere, and a space or a tab at
+    either end. Everything else can be sent, other control characters included.
+    `value` is not encoded or repaired.
+    """
+    if not value.isascii():
+        problem = 'has a non-ASCII character'
+    elif any(character in value for character in '\0\n\v\f\r'):
+        problem = 'has a NUL, a line break (LF or CR), a vertical tab or a form feed'
+    elif value != value.strip(' \t'):
+        problem = 'starts or ends with a space or a tab'
+    else:
+        return
+    raise ValueError(f'{parameter} {problem}, so it cannot be sent as an HTTP header.')
+
+
+def _check_openrouter_retries(value: Any, where: str, own_client: bool) -> None:
+    """Raise `ValueError` if `value`, a `retries`, is not one the SDK understands.
+
+    `where` is what the error says after the key, for one that was nested.
+    """
+    # Not at the top: langchain-openrouter too imports the SDK only when it
+    # builds a client.
+    from openrouter.types.basemodel import Unset
+    from openrouter.utils import RetryConfig
+
+    # An `Unset` is the SDK's "not given": its `UNSET`, or a copy of it.
+    if value is None or isinstance(value, (RetryConfig, Unset)):
+        return
+    message = (
+        f"model_args holds 'retries'{where}: `retries` takes a `RetryConfig` (from `openrouter.utils`), "
+        'or `None` for no retries.'
+    )
+    # `max_retries` has no effect on a client of the caller's own.
+    if not own_client:
+        message += ' For a number, pass `max_retries` directly in model_args instead.'
+    raise ValueError(message)
+
+
+def _check_openai_reasoning_keys(model_args: dict[str, Any]) -> None:
+    """Raise `ValueError` for a reasoning setting given twice, or nested.
+
+    The two keys set one thing, and the OpenAI branch reads only a direct one to
+    decide what to drop. The keys count, not the values: a `None` is given too.
+    """
+    direct = [key for key in model_args if key in _OPENAI_REASONING_KEYS]
+    nested = [key for key in model_args.get('model_kwargs') or {} if key in _OPENAI_REASONING_KEYS]
+    given = [*(f"'{key}'" for key in direct), *(f"'{key}' in its 'model_kwargs'" for key in nested)]
+    if len(given) > 1:
+        raise ValueError(f"model_args sets one thing twice, with {given[0]} and with {given[1]}: pass only one of them.")
+    if nested:
+        raise ValueError(f"model_args holds '{nested[0]}' in its 'model_kwargs': pass it directly in model_args instead.")
+
+
 def load_ollama_model(model_name: str, ollama_url: str) -> None:
     _check_and_pull_ollama_model(model_name=model_name, ollama_url=ollama_url)
     ollama_client = Client(host=ollama_url)
@@ -167,6 +228,16 @@ def get_llm(model_name: ModelNames,
     stays: `OPENROUTER_APP_URL` / `OPENROUTER_APP_TITLE` if set, otherwise
     LangChain's own value. An empty string sends no header. The SDK's variables
     below still apply to a setting that is not given.
+
+    Both are sent as HTTP headers, so on OpenRouter a string that cannot be one
+    raises a `ValueError` naming the parameter: one with a non-ASCII character,
+    with a NUL, LF, CR, vertical tab or form feed anywhere, or with a space or a
+    tab at the start or the end. It does so even where a header in
+    `default_headers` would replace the value. Every other string is accepted as
+    it is: nothing is encoded or stripped, so pass an ASCII title, and an
+    international domain name in its ASCII form. There is no such check with a
+    `client` of the caller's own, or on other providers, where the two have no
+    effect. The environment variables are not checked.
 
     The OpenRouter SDK reads three more variables itself:
     `OPENROUTER_HTTP_REFERER` (replaces the `HTTP-Referer` header),
@@ -211,7 +282,8 @@ def get_llm(model_name: ModelNames,
     or with `None`, a request may go 120 seconds without receiving anything
     before it is cut off, and it is then retried. `retries` takes the SDK's
     `RetryConfig`, or `None` for no retries, not a number as `max_retries` does:
-    any other value is not refused and turns retries off.
+    any other value raises a `ValueError`, except the SDK's `UNSET`, which the
+    SDK reads as not given.
     The SDK's `http_referer` and `x_open_router_title` set what `app_url` and
     `app_title` set, so they raise `ValueError` too, directly or in a nested
     `model_kwargs`, whatever their value. With a `client` in `model_args`,
@@ -233,10 +305,11 @@ def get_llm(model_name: ModelNames,
     in both places raises `ValueError`, even with equal values.
     On OpenAI a reasoning setting is optional. `temperature` and `top_p` are
     dropped, without an error, unless the effort is `"none"`; a missing effort
-    drops them too. To keep them, pass `reasoning_effort: "none"`, even on a
-    model whose own default is `"none"`. With a `reasoning` key in `model_args`,
-    even `reasoning: None`, `reasoning_effort` does not keep them: put
-    `"effort": "none"` in the `reasoning` block and leave `reasoning_effort` out.
+    drops them too. To keep them, pass `reasoning_effort: "none"` or a
+    `reasoning` block with `"effort": "none"`, even on a model whose own default
+    is `"none"`. `reasoning` and `reasoning_effort` together raise a
+    `ValueError`, even when one is `None`. Either key in a nested `model_kwargs`
+    raises one too, whatever its value: pass it directly in `model_args`.
     A `logprobs` given directly in `model_args` is always dropped on OpenAI, at
     every effort and without an error, so a caller who asks for it gets none: the
     Responses API, which is used here, has no such argument.
@@ -304,8 +377,9 @@ def get_llm(model_name: ModelNames,
                 **model_args,
             )
         case LlmServers.OPENAI:
+            _check_openai_reasoning_keys(model_args)
 
-            if ('reasoning' not in model_args.keys()) and ('reasoning_effort' in model_args.keys()):
+            if 'reasoning_effort' in model_args:
                 model_args['reasoning'] = {
                     'effort': model_args.pop('reasoning_effort'),
                     'summary': 'auto',
@@ -416,6 +490,21 @@ def get_llm(model_name: ModelNames,
                 attribution['app_url'] = app_url
             if app_title is not None:
                 attribution['app_title'] = app_title
+            # A value that cannot be a header fails at the build or on every
+            # call, with an error that does not name the parameter. It is refused
+            # even where a header in `default_headers` would replace it. Neither
+            # parameter has an effect on a client of the caller's own. A value
+            # that is not a string is left to ChatOpenRouter.
+            if model_args.get('client') is None:
+                for parameter, value in attribution.items():
+                    if isinstance(value, str):
+                        _check_openrouter_header_value(parameter, value)
+            # The SDK takes a `retries` it does not understand without an error,
+            # and never retries. It was refused above if given in both places.
+            own_client = model_args.get('client') is not None
+            for where, args in (('', model_args), (" in its 'model_kwargs'", model_kwargs)):
+                if 'retries' in args:
+                    _check_openrouter_retries(args['retries'], where, own_client)
             # ChatOpenRouter refuses its own fields inside `model_kwargs`. It
             # would move the other keys there itself, but with a warning for each.
             fields = {}

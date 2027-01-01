@@ -55,7 +55,7 @@ numbers have their reasons attached rather than looking arbitrary:
   is the case only ``pool_pre_ping`` covers; the two are not redundant.
 
 **The round trip, measured 2026-08-26** against the live instance from this
-machine, ``aws-0-eu-central-2``. The design quotes 0.012 ms median for a local
+machine. The design quotes 0.012 ms median for a local
 SQLite row as the *shape* of an argument and explicitly not as a stand-in for
 this; the real figure is four orders of magnitude larger, and how it is spent
 turns out to matter more than the network. These figures are ``SELECT 1`` and

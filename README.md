@@ -186,10 +186,13 @@ to a `reasoning={"effort": ..., "summary": "auto"}` block.
 
 A reasoning setting is optional. `temperature` and `top_p` (unsupported with
 reasoning) are dropped, without an error, unless the effort is `"none"`; a missing
-effort drops them too. To keep them, pass `reasoning_effort: "none"`, even on a
-model whose own default is `"none"`. With a `reasoning` key in `model_args`, even
-`reasoning: None`, `reasoning_effort` does not keep them: put `"effort": "none"`
-in the `reasoning` block and leave `reasoning_effort` out.
+effort drops them too. To keep them, pass `reasoning_effort: "none"` or a
+`reasoning` block with `"effort": "none"`, even on a model whose own default is
+`"none"`.
+
+`reasoning` and `reasoning_effort` together raise a `ValueError`, even when one
+is `None`. Either key in a nested `model_kwargs` raises one too, whatever its
+value: pass it directly in `model_args`.
 
 A `logprobs` given directly in `model_args` is always dropped, at every effort
 and without an error, so a caller who asks for it gets none: the Responses API has
@@ -306,7 +309,9 @@ either, or with `None`, `get_llm` uses 120 seconds, because OpenRouter often
 sends nothing until the model starts to answer. A request that is cut off is
 sent again, as far as `max_retries` allows. `retries` takes the SDK's
 `RetryConfig` (from `openrouter.utils`), or `None` for no retries, not a number
-as `max_retries` does: any other value is not refused and turns retries off.
+as `max_retries` does: any other value raises a `ValueError`, directly or in
+`model_kwargs`. The one exception is the SDK's `UNSET`, which the SDK reads as
+not given.
 
 A `max_retries` of 0 or below means no retries. A positive value is not a count
 of retries: each unit allows about 150 seconds of retrying. A `client` of your
@@ -326,6 +331,20 @@ spend to. Leave them out and `ChatOpenRouter` keeps its own defaults:
 `https://docs.langchain.com` and `LangChain`. A value passed here overrides
 those variables, and an empty string sends no header at all. The SDK's
 variables below still apply to a setting you leave out.
+
+Because `app_url` and `app_title` are sent as HTTP headers, `get_llm` raises a
+`ValueError` naming the parameter when its string:
+
+- has a non-ASCII character, or
+- has a NUL, LF, CR, vertical tab or form feed anywhere, or
+- starts or ends with a space or a tab.
+
+It does so even where a `default_headers` entry in `model_args` would replace
+that header. Every other string is accepted as it is: nothing is encoded or
+stripped, so use an ASCII title (`"Gunluk"`, not `"Günlük"`) and give an
+international domain name in its ASCII (`xn--`) form. There is no such check
+with a `client` of your own, or on other providers, where the two have no
+effect. The environment variables are not checked.
 
 The OpenRouter SDK reads three more variables itself, when the model is built:
 
@@ -395,6 +414,12 @@ unique_sources = await web_search.search(
 )
 ```
 
+A `WebSearch` instance belongs to one event loop: call `search()` only from the
+loop that it was first used in. Tavily's client can keep connections open in
+that loop, and a call from another one can raise
+`RuntimeError: Event loop is closed`. Several `asyncio.run(...)` calls need a new
+instance each.
+
 For lower-level control there is also `tavily_search_async(...)`, plus the
 post-processing helpers `deduplicate_sources()`, `format_sources()`, and
 `deduplicate_and_format_sources()`.
@@ -436,15 +461,29 @@ uv run --env-file .env.admin python -m ai_common.call_log.migrate upgrade head
 ```
 
 Everything goes into the schema `llm_log`, Alembic's version table included, so
-several projects can share the database and the log. The application itself needs
-much less, so give it its own login, and put that one in the `DB_URL` it reads:
+several projects can share the database and the log.
 
-```sql
-CREATE ROLE llm_log_writer LOGIN PASSWORD '...';
-GRANT USAGE ON SCHEMA llm_log TO llm_log_writer;
-GRANT SELECT, INSERT, UPDATE ON llm_log.llm_run, llm_log.llm_call, llm_log.llm_attempt
-    TO llm_log_writer;
+Then create the two roles the log is used with. What each may do is in
+[`roles.sql`](src/ai_common/call_log/roles.sql), column by column:
+
+| Role | For | May |
+| --- | --- | --- |
+| `llm_log_writer` | the applications | add rows, and complete its own. It reads only the ids, times and states it needs for that: no costs, errors or model output |
+| `llm_log_reader` | the analysis | read everything, change nothing |
+
+From a checkout of this repository, one script does all of step 2, the tables
+included. Run it without `--apply` first: it changes nothing and says which
+database it is.
+
+```bash
+uv run --all-groups python scripts/create_call_log_roles.py --admin-env .env.admin
+uv run --all-groups python scripts/create_call_log_roles.py --admin-env .env.admin --write-env .env.call-log --apply
 ```
+
+It makes the passwords and writes both addresses to that file, as
+`CALL_LOG_DB_URL` and `CALL_LOG_READER_DB_URL`. Run it again after an update that
+changes the tables or the roles; the passwords stay as they are. An application's
+`DB_URL` is the writer's address.
 
 **3. Register the settings and enter a run**, once per process:
 
@@ -536,7 +575,8 @@ plain = get_llm(...) | RunnableLambda(
 - **Prompts are not stored**, only their hash. The model's text is stored only for a
   call that failed.
 - **Each project writes and completes only its own rows**, told apart by
-  `llm_run.project`.
+  `llm_run.project`. The code keeps to that; the database does not enforce it
+  between projects that share the writer.
 
 The reasons behind the design are written in the code, and at length in
 clause-and-effect's
@@ -607,6 +647,25 @@ own, and other providers ignore both. They belong directly in `model_params`,
 not in its `model_args`, where `get_llm` refuses them on OpenRouter with a
 `ValueError`.
 
+A `QueryWriter` or `WebSearchNode` instance belongs to one event loop. This holds
+for `generate_queries()`, `run_async()` and `summarize_source()`: call them only
+from the loop that the instance was first used in. The HTTP clients behind them
+can keep connections open in that loop, and a call from another one can raise
+`RuntimeError: Event loop is closed`. Several `asyncio.run(...)` calls need a new
+instance each.
+
+On two providers a new instance is enough only from a certain release on:
+`langchain-openai` 1.8.2 for OpenAI, and `langchain-anthropic` 1.7.12 for
+Anthropic. This package also accepts older ones, which share one HTTP client
+between models, so a new instance can meet the previous loop's connection. The
+call then raises that error, or a retry hides it: the request is sent a second
+time, and the provider could bill for both.
+
+Both components read the model's final answer and leave out the commentary that an
+OpenAI response can hold before it. That needs `langchain-openai` 1.1.12 or later.
+This package also accepts older releases, which drop the mark that tells the two
+apart, so commentary is read as part of the answer.
+
 ### QueryWriter
 
 Generates targeted web-search queries for a topic.
@@ -626,6 +685,11 @@ result = await query_writer.generate_queries(topic="agentic RAG", number_of_quer
 `token_usage` holds the `input_tokens` and `output_tokens` that LangChain reads
 from the provider's response. When LangChain reads no token usage from the
 response, `generate_queries()` raises a `ValueError`.
+
+The queries are read from the model's final answer. An OpenAI response can hold
+commentary before it, which is not read, though its tokens are counted. When a
+response has text and none of it is a final answer, `generate_queries()` raises a
+`ValueError`.
 
 > Note: the graph-style `run(state, config)` method is a work in progress and
 > currently raises `NotImplementedError`; use `generate_queries(...)` for now.
@@ -647,15 +711,27 @@ web_search_node = WebSearchNode(
 # Expects state with 'search_queries' and 'topic'; returns state with
 # 'source_str' and 'unique_sources' populated.
 state = await web_search_node.run_async(state, config)
-# Synchronous wrapper:
-# state = web_search_node.run(state, config)
 ```
 
-A summary is the text of the model's answer. A source whose `raw_content` is
-`None` keeps the search's own `content`, without a call to the model.
-`state.token_usage` grows by the counts that LangChain reads from the responses,
-and when LangChain reads no token usage from one of them, `run_async()` raises a
-`ValueError`.
+In a LangGraph graph, register `run_async` as the node and start the graph with
+`ainvoke()`:
+
+```python
+builder = StateGraph(State)  # your state model, from langgraph.graph
+builder.add_node("web_search", web_search_node.run_async)
+# ... the other nodes and the edges
+graph = builder.compile()
+result = await graph.ainvoke(state, config)  # a dict of the state's fields
+```
+
+There is no synchronous entry point: `run()` raises `NotImplementedError`.
+
+A summary is the text of the model's final answer: commentary that an OpenAI
+response holds before it is left out. A source whose `raw_content` is `None` keeps
+the search's own `content`, without a call to the model. `state.token_usage` grows
+by the counts that LangChain reads from the responses. `run_async()` raises a
+`ValueError` when LangChain reads no token usage from one of them, or when one has
+text and none of it is a final answer.
 
 Both components read runtime search settings (category, depth, days back,
 max results per query, etc.) from a `Configuration` object resolved via

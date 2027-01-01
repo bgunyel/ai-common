@@ -36,6 +36,7 @@ import pytest
 from sqlalchemy import literal, select
 from sqlalchemy.dialects import postgresql
 
+from fake_db import FAKE_PASSWORD, FAKE_TARGET, FAKE_URL
 from ai_common.call_log import engine as engine_module
 from ai_common.call_log.models import EnrichmentOutcome, LlmAttempt, LlmCall, LlmRun
 from ai_common.call_log.repos import LEDGER, AsyncCallLog, SyncCallLog, WriteLedger, reset_ledger
@@ -43,10 +44,8 @@ from ai_common.call_log.repos import call_log as call_log_module
 from ai_common.call_log.repos import ledger as ledger_module
 from ai_common.call_log.repos import statements
 
-# Same sentinel password as test_db_engine, for the same reason: it appears in
-# no other test, so finding it in a log record means redaction did not happen.
-FAKE_URL = "postgresql://postgres.abcdefghijkl:hunter2@aws-0-eu-central-2.pooler.supabase.com:5432/postgres"
-FAKE_PASSWORD = "hunter2"
+# FAKE_PASSWORD is the same sentinel as in test_db_engine, for the same reason:
+# finding it in a log record means redaction did not happen.
 
 RUN_ID = uuid.UUID("11111111-1111-4111-8111-111111111111")
 CALL_ID = uuid.UUID("22222222-2222-4222-8222-222222222222")
@@ -790,7 +789,7 @@ def test_the_password_never_reaches_a_log_record(enabled_log, monkeypatch, caplo
         resolve(enabled_log.record_call(a_call()))
 
     assert FAKE_PASSWORD not in caplog.text
-    assert "aws-0-eu-central-2.pooler.supabase.com:5432/postgres" in caplog.text
+    assert FAKE_TARGET in caplog.text
 
 
 def test_a_caller_bug_is_a_missed_row_rather_than_a_crash(enabled_log):
@@ -1055,7 +1054,7 @@ def test_a_commit_that_failed_is_said_to_be_unconfirmed_and_not_tried_again(
     ledger's cannot tell a reader the pass may have landed; both by the
     exception's type only (#436's review round 4, C10). The ledger's line is
     pinned whole, its target included: ``enabled_log`` fixes ``DB_URL`` to
-    ``FAKE_URL``, so the target is a literal too, and a line that quoted the
+    ``FAKE_URL``, so the target is known too, and a line that quoted the
     URL's password between a pinned prefix and suffix would pass (#465's
     review round 1, G1).
     """
@@ -1072,7 +1071,7 @@ def test_a_commit_that_failed_is_said_to_be_unconfirmed_and_not_tried_again(
     counted = [r.getMessage() for r in caplog.records if r.name == "ai_common.call_log.repos.ledger"]
     assert counted == [
         "Call log write failed (enrichment sweep) at "
-        "aws-0-eu-central-2.pooler.supabase.com:5432/postgres"
+        f"{FAKE_TARGET}"
         " — OSError: message withheld: it may quote a bound value. "
         "Further failures of this kind are counted, not logged."
     ]
@@ -1502,7 +1501,7 @@ def test_a_later_read_failures_message_is_redacted(monkeypatch, caplog):
     )
     ledger = WriteLedger()
     leak = ValueError(
-        "password authentication failed for hunter2\n"
+        f"password authentication failed for {FAKE_PASSWORD}\n"
         "DETAIL:  Key (workspace_id)=(ws-1) already exists."
     )
     with caplog.at_level(logging.DEBUG, logger="ai_common.call_log.repos.ledger"):
@@ -1633,10 +1632,10 @@ def test_the_working_set_reads_book_as_reads_when_they_fail(enabled_log, monkeyp
     assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
         (logging.WARNING,
          "Call log read failed (pending enrichment) at "
-         "aws-0-eu-central-2.pooler.supabase.com:5432/postgres — OSError: connection refused."),
+         f"{FAKE_TARGET} — OSError: connection refused."),
         (logging.WARNING,
          "Call log read failed (newest pending) at "
-         "aws-0-eu-central-2.pooler.supabase.com:5432/postgres — OSError: connection refused."),
+         f"{FAKE_TARGET} — OSError: connection refused."),
     ]
 
 
@@ -1736,7 +1735,7 @@ def test_an_interrupted_read_is_one_failed_read_and_propagates(
     assert LEDGER.report() == READ_REPORTS[name]
     assert [r.getMessage() for r in caplog.records if r.name.startswith("ai_common.")] == [
         f"Call log read failed ({read}) at "
-        f"aws-0-eu-central-2.pooler.supabase.com:5432/postgres — {name}: ."
+        f"{FAKE_TARGET} — {name}: ."
     ]
 
 
@@ -1758,7 +1757,7 @@ def test_two_interrupted_reads_of_one_type_are_each_warned_of_and_counted_once(
 
     line = (
         f"Call log read failed ({read}) at "
-        f"aws-0-eu-central-2.pooler.supabase.com:5432/postgres — {name}: ."
+        f"{FAKE_TARGET} — {name}: ."
     )
     assert [
         (r.levelno, r.getMessage()) for r in caplog.records if r.name == "ai_common.call_log.repos.ledger"
@@ -1850,7 +1849,7 @@ def test_a_read_whose_caller_brings_a_bug_costs_the_read_and_is_named(
 
     assert [r.getMessage() for r in caplog.records] == [
         "Call log read failed (the named read) at "
-        "aws-0-eu-central-2.pooler.supabase.com:5432/postgres — ValueError: the caller's bug."
+        f"{FAKE_TARGET} — ValueError: the caller's bug."
     ]
     assert (LEDGER.reads_attempted, LEDGER.reads_ran, LEDGER.reads_failed) == (1, 0, 1)
 
@@ -1964,7 +1963,7 @@ def test_a_pass_interrupted_at_its_commit_is_said_to_be_unconfirmed(
     ]
     assert [r.getMessage() for r in caplog.records if r.name == "ai_common.call_log.repos.ledger"] == [
         "Call log write failed (enrichment sweep) at "
-        "aws-0-eu-central-2.pooler.supabase.com:5432/postgres"
+        f"{FAKE_TARGET}"
         f" — {name}: message withheld: it may quote a bound value. "
         "Further failures of this kind are counted, not logged."
     ]

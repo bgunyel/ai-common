@@ -1,11 +1,1 @@
 schema = 1
-
-# GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940): an integer division in pillow's ImageMath can crash the process.
-# Remove this entry when a fixed pillow is out.
-[[accepted]]
-id = "GHSA-rr9w-vmjp-9cg9"
-package = "pillow"
-version = "13.0.0"
-reason = "No fixed version exists, and neither ai-common nor any package in this lock uses ImageMath."
-accepted = 2027-01-01
-expires = 2027-04-01

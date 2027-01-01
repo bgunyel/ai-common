@@ -36,7 +36,6 @@ _HEAVY_MODULES = {
     'ollama': 'llm / tools',
     'tqdm': 'tools',
     'tavily': 'utils / web_search',
-    'PIL': 'utils',
 }
 
 
@@ -88,6 +87,12 @@ def test_an_unknown_name_raises_attribute_error():
         ai_common.no_such_name
 
     assert not hasattr(ai_common, 'no_such_name')
+
+
+def test_a_removed_name_fails_like_any_other_unknown_name():
+    """`get_flow_chart` was public until 0.4.0, and keeps no special handling."""
+    with pytest.raises(ImportError, match="cannot import name 'get_flow_chart'"):
+        from ai_common import get_flow_chart  # noqa: F401
 
 
 def test_importing_the_package_loads_no_submodule():

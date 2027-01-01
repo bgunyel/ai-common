@@ -5,8 +5,8 @@ rather than at package-import time. The eager form of this module cost the
 same for every caller, because Python runs a parent package's ``__init__``
 to completion before it will hand back any submodule of it: ``from
 ai_common.enums import ModelNames`` -- two enums and nothing else -- pulled
-all nine submodules, and with them langchain, the six provider SDKs, PIL,
-tavily and ollama.
+all nine submodules, and with them langchain, the six provider SDKs, tavily
+and ollama.
 
 Consequences worth knowing before editing this file:
 
@@ -33,7 +33,6 @@ if TYPE_CHECKING:
     from .price import calculate_token_cost, calculate_token_cost_for_one_model
     from .utils import (
         get_config_from_runnable,
-        get_flow_chart,
         tavily_search_async,
         deduplicate_and_format_sources,
         deduplicate_sources,
@@ -63,7 +62,6 @@ _MODULE_BY_NAME = {
     'Queries': 'base',
 
     'get_config_from_runnable': 'utils',
-    'get_flow_chart': 'utils',
     'tavily_search_async': 'utils',
     'deduplicate_and_format_sources': 'utils',
     'deduplicate_sources': 'utils',
@@ -98,7 +96,6 @@ __all__ = [
     'load_ollama_model',
     'get_llm',
     'get_model_name_alias',
-    'get_flow_chart',
     'deduplicate_and_format_sources',
     'deduplicate_sources',
     'format_sources',
